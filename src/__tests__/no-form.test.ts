@@ -2,7 +2,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Asset, Rfq, Thread } from '../client.js';
 import { createHttpApp } from '../http/server.js';
 import { registerTools } from '../tools.js';
@@ -69,7 +69,8 @@ describe('hosted: a form-capable 2026-07-28 client is never asked', () => {
 });
 
 describe('stdio: a form-capable client is never asked', () => {
-  const USDC = { id: 'a-usdc', symbol: 'USDC', chain: 'ethereum', decimals: 6, name: null, address: '0x' + '1'.repeat(40), enabled: true } satisfies Asset;
+  afterEach(() => vi.restoreAllMocks());
+  const USDC = { id: 'a-usdc', symbol: 'USDC', chain: 'ethereum', decimals: 6, name: null, address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', enabled: true } satisfies Asset;
   const BTC = { id: 'a-btc', symbol: 'BTC', chain: 'bitcoin', decimals: 8, name: null, address: null, isNative: true, enabled: true } satisfies Asset;
   const rfq: Rfq = {
     id: ID, creatorId: 'u-taker', direction: 'sell_base', baseAssetId: BTC.id, baseAmount: '50000000', quoteAssetId: USDC.id,
@@ -92,6 +93,7 @@ describe('stdio: a form-capable client is never asked', () => {
   const api = {
     assets: async () => [USDC, BTC],
     familyOf: async (chain: string) => (chain === 'bitcoin' ? 'btc' : 'evm'),
+    evmChain: async () => ({ rpcUrl: 'https://eth.test', chainId: 1, factory: '0x0B43C409B89515e279F651883837d4eB4ead3f4D' }),
     me: async () => ({ user: { id: 'u-taker' } }),
     getRfq: async () => ({ rfq }),
     getSwap: async () => ({ swap }),
@@ -113,6 +115,8 @@ describe('stdio: a form-capable client is never asked', () => {
   }
 
   it('respond_to_rfq quotes once', async () => {
+    // The quote's assets are checked on the network the agent's own RPC answers for: mainnet here.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => new Response(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(String(init?.body)).id, result: '0x1' })));
     const { client, asked } = await stdio();
     const r = await client.callTool({ name: 'respond_to_rfq', arguments: { rfq_id: ID, price: '30000' } });
     expect(r.isError).toBeFalsy();

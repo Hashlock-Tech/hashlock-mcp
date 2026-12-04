@@ -61,6 +61,27 @@ describe('resolveAsset', () => {
     mockFetch(() => ({ json: { assets: ASSETS } }));
     expect((await client().resolveAsset(ASSETS[0]!.id)).symbol).toBe('USDT');
   });
+
+  it('resolves "<contract>@<chain>": an EVM contract in any case, a Solana mint as written, the open row of two', async () => {
+    const token = '0x' + 'Be'.repeat(20);
+    const mint = 'BonkMint11111111111111111111111111111111111';
+    mockFetch(() => ({
+      json: {
+        assets: [
+          { id: 'closed', symbol: 'BNKR', name: null, chain: 'base', decimals: 18, address: token, enabled: false },
+          { id: 'open', symbol: 'BNKR', name: null, chain: 'base', decimals: 18, address: token, enabled: true },
+          { id: 'bonk', symbol: 'BONK', name: null, chain: 'solana', decimals: 5, address: mint },
+        ],
+      },
+    }));
+    const c = client();
+    expect((await c.resolveAsset(`${token.toLowerCase()}@base`)).id).toBe('open');
+    expect((await c.resolveAsset(`${mint}@solana`)).id).toBe('bonk');
+    await expect(c.resolveAsset(`${mint.toLowerCase()}@solana`)).rejects.toThrow(/unknown asset/);
+    // A contract is named on its chain: the same address elsewhere, or with no chain, is not it.
+    await expect(c.resolveAsset(`${token}@ethereum`)).rejects.toThrow(/unknown asset/);
+    await expect(c.resolveAsset(token)).rejects.toThrow(/unknown asset/);
+  });
 });
 
 describe('auth', () => {

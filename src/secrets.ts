@@ -134,6 +134,9 @@ export interface AssetSnapshot {
   chain: string;
   address: string | null;
   isNative: boolean;
+  /** The agent named this token's contract itself when it agreed, and its decimals were read on chain then:
+   *  settled though this release does not pin it. */
+  named?: { decimals: number };
 }
 
 /**
@@ -216,6 +219,8 @@ export class AgreementStore {
       if (had.side !== terms.side || had.direction !== terms.direction || had.baseAmount !== terms.baseAmount || !same(had.base, terms.base) || !same(had.quote, terms.quote)) {
         throw new Error(`request ${rfqId} no longer has the terms this agent recorded for it — refusing to agree`);
       }
+      // The same request: a contract the agent names now is a check made now, kept where an older release recorded none.
+      for (const k of ['base', 'quote'] as const) if (terms[k].named) had[k].named ??= terms[k].named;
     }
     const rec = had ?? { ...terms!, prices: {} };
     rec.prices[threadId] = [...new Set([...(rec.prices[threadId] ?? []), price])];

@@ -7,6 +7,7 @@ import { TronSigner, type TronChain } from './chains/tron.js';
 import type { Config } from './config.js';
 // A VALUE import from settlement.ts, whose own import of this module is type-only and erased — no cycle.
 import { familyOf, type Family } from './settlement.js';
+import { isContractOf } from './trust.js';
 
 /** A server-built Solana transaction, ready for one signature. */
 export interface SolanaLegTx {
@@ -587,7 +588,7 @@ export class HashlockClient {
     return this.assetCache;
   }
 
-  /** Resolve an asset by id (uuid), "SYMBOL@chain", or bare symbol when unambiguous. */
+  /** Resolve an asset by id (uuid), "SYMBOL@chain", "<contract>@<chain>", or bare symbol when unambiguous. */
   async resolveAsset(ref: string): Promise<Asset> {
     const assets = await this.assets();
     const r = ref.trim();
@@ -599,7 +600,7 @@ export class HashlockClient {
     const [sym, chain] = r.split('@');
     const matches = assets.filter(
       (a) =>
-        a.symbol.toLowerCase() === sym!.trim().toLowerCase() &&
+        (a.symbol.toLowerCase() === sym!.trim().toLowerCase() || (!!chain && isContractOf(sym!, a))) &&
         (!chain || a.chain.toLowerCase() === chain.trim().toLowerCase()),
     );
     if (matches.length === 1) return matches[0]!;

@@ -8,12 +8,12 @@ import * as ecc from 'tiny-secp256k1';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BtcSigner, htlcScript, readBtcEscrow } from '../chains/btc.js';
 import { HTLC_INSTRUCTIONS, SolanaSigner, base58Decode, base58Encode, decodeSolanaEscrow, solanaAccountExists, type SolanaPin } from '../chains/solana.js';
-import type { HashlockClient, Swap } from '../client.js';
-import { BITCOIN, EVM, TRON, pinnedAsset } from '../pinned.js';
+import type { Asset, HashlockClient, Swap } from '../client.js';
+import { BITCOIN, EVM, SOLANA, TRON, pinnedAsset } from '../pinned.js';
 import { AgreementStore, SecretStore, type Agreement, type AssetSnapshot } from '../secrets.js';
 import { claimMyLeg, escrowProblem, fundMyLeg, MIN_TIMELOCK_GAP_SECONDS, refundMyLeg, releaseOwnSecret, type OnchainEscrow } from '../settlement.js';
 import { serverBuild } from './btc-build.js';
-import { assertPinned, checkDeal, evmNet, pinnedToken, solanaNet, tronNet } from '../trust.js';
+import { agreeableAsset, assertPinned, checkDeal, evmNet, pinnedToken, solanaNet, tronNet } from '../trust.js';
 
 /**
  * Tester 3.4 — the agent never signs, funds or reveals a secret on the API's data alone. One test group per
@@ -24,6 +24,9 @@ import { assertPinned, checkDeal, evmNet, pinnedToken, solanaNet, tronNet } from
 const H = 'ab'.repeat(32);
 const TL = 1893456000;
 const SWAP_ID = '0f8e1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
+/** Tokens no network of this release pins: a launch token's ERC-20 and an SPL mint. */
+const LAUNCH = '0x' + 'be'.repeat(20);
+const NAMED_MINT = base58Encode(Buffer.alloc(32, 8));
 afterEach(() => vi.restoreAllMocks());
 
 const tmpStore = () => {
@@ -39,6 +42,14 @@ function net(routes: {
   tronGenesis?: string;
   solanaGenesis?: string;
   solanaAccount?: boolean;
+  /** getAccountInfo answer: an account owned by `owner` holding `data`. */
+  solanaEscrow?: { owner: string; data: Buffer };
+  /** decimals() of any ERC-20; unset = the call is answered like any other eth_call. */
+  evmDecimals?: number;
+  /** A mint's decimals, read as getAccountInfo jsonParsed; unset = not a mint. */
+  solanaDecimals?: number;
+  /** That mint's owner program; unset = the SPL Token program. */
+  solanaMintOwner?: string;
   esplora?: { confirmed: number; depth?: number; mempool?: number; spent?: number };
 }) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -47,12 +58,23 @@ function net(routes: {
     const json = (v: unknown) => new Response(JSON.stringify(v));
     if (body?.method === 'eth_chainId') return json({ jsonrpc: '2.0', id: body.id, result: `0x${(routes.evmChainId ?? 1).toString(16)}` });
     // The factory's computeAddress: a different address for different terms, as CREATE2 gives.
+    if (body?.method === 'eth_call' && routes.evmDecimals !== undefined && String(body.params?.[0]?.data).startsWith('0x313ce567')) {
+      return json({ jsonrpc: '2.0', id: body.id, result: `0x${routes.evmDecimals.toString(16).padStart(64, '0')}` });
+    }
     if (body?.method === 'eth_call') {
       const at = createHash('sha256').update(String(body.params?.[0]?.data)).digest('hex').slice(0, 40);
       return json({ jsonrpc: '2.0', id: body.id, result: `0x${'00'.repeat(12)}${at}` });
     }
     if (body?.method === 'eth_getCode') return json({ jsonrpc: '2.0', id: body.id, result: routes.evmCode ?? '0x' });
     if (body?.method === 'getGenesisHash') return json({ jsonrpc: '2.0', id: 1, result: routes.solanaGenesis });
+    if (body?.method === 'getAccountInfo' && routes.solanaEscrow) {
+      return json({ jsonrpc: '2.0', id: 1, result: { value: { owner: routes.solanaEscrow.owner, data: [routes.solanaEscrow.data.toString('base64'), 'base64'] } } });
+    }
+    if (body?.method === 'getAccountInfo' && body.params?.[1]?.encoding === 'jsonParsed') {
+      const owner = routes.solanaMintOwner ?? 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+      const mint = { owner, data: { program: 'spl-token', parsed: { type: 'mint', info: { decimals: routes.solanaDecimals } } } };
+      return json({ jsonrpc: '2.0', id: 1, result: { value: routes.solanaDecimals === undefined ? null : mint } });
+    }
     if (body?.method === 'getAccountInfo') return json({ jsonrpc: '2.0', id: 1, result: { value: routes.solanaAccount ? { owner: 'x', data: ['', 'base64'] } : null } });
     if (url.endsWith('/wallet/getblockbynum')) return json({ blockID: routes.tronGenesis });
     const e = routes.esplora ?? { confirmed: 0 };
@@ -112,6 +134,19 @@ describe('pins: contracts and assets per network', () => {
     expect(() => pinnedAsset('evm', '0xdac17f958d2ee523a2206206994597c13d831ec7', 'WBTC')).toThrow(/but it is USDT/);
   });
 
+  it('settles a token it does not pin when the agent named its contract — on EVM and Solana, never TRON', () => {
+    const launch = asset(LAUNCH, false, 'BNKR');
+    expect(() => pinnedToken(EVM[8453]!, launch, 'evm')).toThrow(/not an asset this release settles in unless you name its contract/);
+    expect(pinnedToken(EVM[8453]!, { ...launch, named: { decimals: 18 } }, 'evm')).toBe(LAUNCH);
+    const mint: AssetSnapshot = { id: 'm', symbol: 'BONK', chain: 'solana', address: NAMED_MINT, isNative: false };
+    expect(() => pinnedToken(SOLANA.mainnet, mint, 'svm')).toThrow(/unless you name its contract/);
+    expect(pinnedToken(SOLANA.mainnet, { ...mint, named: { decimals: 5 } }, 'svm')).toBe(NAMED_MINT);
+    const trc20: AssetSnapshot = { id: 't', symbol: 'SUN', chain: 'tron', address: 'TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S', isNative: false, named: { decimals: 18 } };
+    expect(() => pinnedToken(TRON.mainnet, trc20, 'tron')).toThrow(/not an asset this release settles in — settle it/);
+    // Naming a pinned token changes nothing: its symbol is still the pin's.
+    expect(() => pinnedToken(EVM[1]!, { ...asset('0xdAC17F958D2ee523a2206206994597C13D831ec7', false, 'WBTC'), named: { decimals: 6 } }, 'evm')).toThrow(/but it is USDT/);
+  });
+
   it('funds only through current contracts and reads through retired ones too', () => {
     const retired = '0x0e4565a5d87f5ab61074D1bD019630ef6555D726';
     expect(() => assertPinned(EVM[11155111]!.fund, retired, 'an HTLC factory', true)).toThrow(/not an HTLC factory this release knows/);
@@ -147,6 +182,66 @@ describe('pins: contracts and assets per network', () => {
 
     net({ solanaGenesis: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d' });
     await expect(solanaNet({ solanaRpc: 'https://sol-a' } as unknown as HashlockClient)).resolves.toMatchObject({ net: 'mainnet' });
+  });
+});
+
+// ── what the agent may agree to ──────────────────────────────────────────────
+describe('agreeableAsset: a deal is agreed only in what this release settles', () => {
+  const family = (c: string) => (c === 'bitcoin' ? 'btc' : c === 'solana' ? 'svm' : c === 'tron' ? 'tron' : 'evm');
+  const api = {
+    familyOf: async (c: string) => family(c),
+    evmChain: async () => ({ rpcUrl: 'https://base-agree', chainId: 8453, factory: '0x0B43C409B89515e279F651883837d4eB4ead3f4D' }),
+    solanaRpc: 'https://sol-agree',
+    tronChain: async () => ({ fullHost: 'https://tron-agree' }),
+  } as unknown as HashlockClient;
+  const row = (over: Partial<Asset> = {}): Asset => ({ id: 'bnkr', symbol: 'BNKR', name: null, chain: 'base', decimals: 18, address: LAUNCH, enabled: true, ...over });
+  const routes = { evmChainId: 8453, solanaGenesis: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', tronGenesis: '00000000000000001ebf88508a03865c71d452e25f4d51194196a1d22b6653dc' };
+
+  it('takes a token the agent named, with the decimals its own RPC reads', async () => {
+    net({ ...routes, evmDecimals: 18 });
+    await expect(agreeableAsset(api, row(), [LAUNCH.toUpperCase().replace('0X', '0x')])).resolves.toEqual({ id: 'bnkr', symbol: 'BNKR', chain: 'base', address: LAUNCH, isNative: false, named: { decimals: 18 } });
+    net({ ...routes, solanaDecimals: 5 });
+    const bonk = row({ id: 'bonk', symbol: 'BONK', chain: 'solana', decimals: 5, address: NAMED_MINT });
+    await expect(agreeableAsset(api, bonk, [NAMED_MINT])).resolves.toMatchObject({ named: { decimals: 5 } });
+    // A Solana mint is named as written: another spelling is another address.
+    await expect(agreeableAsset(api, bonk, [NAMED_MINT.toLowerCase()])).rejects.toThrow(/unless you name its contract/);
+  });
+
+  it('refuses a named token whose decimals on chain are not the registry\'s, or that is no token at all', async () => {
+    net({ ...routes, evmDecimals: 6 });
+    await expect(agreeableAsset(api, row(), [LAUNCH])).rejects.toThrow(/has 6 decimals on chain, but the registry says 18/);
+    net(routes);
+    await expect(agreeableAsset(api, row({ chain: 'solana', address: NAMED_MINT }), [NAMED_MINT])).rejects.toThrow(/not an SPL Token mint/);
+    // A Token-2022 mint reads like any other, but the escrow program moves only SPL Token.
+    net({ ...routes, solanaDecimals: 18, solanaMintOwner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' });
+    await expect(agreeableAsset(api, row({ chain: 'solana', address: NAMED_MINT }), [NAMED_MINT])).rejects.toThrow(/Token-2022 is not settled/);
+  });
+
+  it('refuses a token neither pinned nor named, telling the agent how to name it', async () => {
+    net(routes);
+    await expect(agreeableAsset(api, row(), [])).rejects.toThrow(/name its contract as "<contract>@<chain>", having checked it yourself \(create_rfq's asset, or respond_to_rfq's contracts\)/);
+    await expect(agreeableAsset(api, row(), ['0x' + 'ab'.repeat(20)])).rejects.toThrow(/unless you name its contract/);
+    // TRON: no listed TRC-20 is settled by name.
+    await expect(agreeableAsset(api, row({ chain: 'tron', address: 'TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S' }), ['TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S'])).rejects.toThrow(/not an asset this release settles in — settle it/);
+  });
+
+  it('takes a pinned token and the native coin unnamed, as before', async () => {
+    net(routes);
+    const usdc = row({ id: 'usdc', symbol: 'USDC', decimals: 6, address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' });
+    await expect(agreeableAsset(api, usdc, [])).resolves.not.toHaveProperty('named');
+    await expect(agreeableAsset(api, usdc, [usdc.address!])).resolves.not.toHaveProperty('named');
+    await expect(agreeableAsset(api, row({ symbol: 'ETH', address: null, isNative: true }), [])).resolves.toMatchObject({ isNative: true });
+    await expect(agreeableAsset(api, { ...usdc, symbol: 'USDT' }, [])).rejects.toThrow(/but it is USDC/);
+  });
+
+  it('takes only native BTC on Bitcoin', async () => {
+    await expect(agreeableAsset(api, row({ symbol: 'BTC', chain: 'bitcoin', decimals: 8, address: null, isNative: true }), [])).resolves.toMatchObject({ symbol: 'BTC' });
+    await expect(agreeableAsset(api, row({ symbol: 'ORDI', chain: 'bitcoin', address: 'ordi' }), ['ordi'])).rejects.toThrow(/can only be native BTC/);
+  });
+
+  it('refuses a chain this agent has no RPC for — it could not settle there', async () => {
+    const noRpc = { ...api, evmChain: async () => { throw new Error('no RPC for base here: set HASHLOCK_EVM_RPC_BASE'); } } as unknown as HashlockClient;
+    await expect(agreeableAsset(noRpc, row(), [LAUNCH])).rejects.toThrow(/no RPC for base/);
   });
 });
 
@@ -321,18 +416,22 @@ describe('Solana: an escrow that already exists is not funded again', () => {
   });
 });
 
+/** An HTLC escrow account in the program's layout (decodeSolanaEscrow's offsets); no mint = native SOL. */
+const solanaEscrowAccount = (o: { state?: number; swapId?: string; hashlock?: string; recipient?: Buffer; mint?: Buffer; amount?: bigint; timelock?: number } = {}) => {
+  const b = Buffer.alloc(210);
+  createHash('sha256').update('account:Escrow').digest().copy(b, 0, 0, 8);
+  Buffer.from((o.swapId ?? SWAP_ID).replace(/-/g, ''), 'hex').copy(b, 8);
+  Buffer.from(o.hashlock ?? H, 'hex').copy(b, 24);
+  (o.recipient ?? Buffer.alloc(32, 7)).copy(b, 56);
+  o.mint?.copy(b, 120);
+  b.writeBigUInt64LE(o.amount ?? 1234n, 152);
+  b.writeBigInt64LE(BigInt(o.timelock ?? TL), 160);
+  b[176] = o.state ?? 0;
+  return b;
+};
+
 describe('Solana: the escrow account', () => {
-  const account = (state = 0, swapId = SWAP_ID) => {
-    const b = Buffer.alloc(210);
-    createHash('sha256').update('account:Escrow').digest().copy(b, 0, 0, 8);
-    Buffer.from(swapId.replace(/-/g, ''), 'hex').copy(b, 8);
-    Buffer.from(H, 'hex').copy(b, 24);
-    Buffer.alloc(32, 7).copy(b, 56); // recipient
-    b.writeBigUInt64LE(1234n, 152);
-    b.writeBigInt64LE(BigInt(TL), 160);
-    b[176] = state;
-    return b;
-  };
+  const account = (state = 0, swapId = SWAP_ID) => solanaEscrowAccount({ state, swapId });
 
   it('decodes the fields at the program layout offsets', () => {
     expect(decodeSolanaEscrow(account(), SWAP_ID)).toEqual({
@@ -525,6 +624,17 @@ describe('fundMyLeg as the counterparty: the initiator escrow is checked on chai
     net({ evmChainId: 1, esplora: { confirmed: 600 } });
     await expect(fundMyLeg(api(), swap({ aAmount: '1001' }), none, store(makerAgreement))).rejects.toThrow(/not a price this agent agreed to/);
   });
+
+  it('funds in a token the agent named when it agreed, though this release does not pin it', async () => {
+    net({ evmChainId: 1, esplora: { confirmed: 600 } });
+    const launch: AssetSnapshot = { id: 'bnkr', symbol: 'BNKR', chain: 'ethereum', address: LAUNCH, isNative: false, named: { decimals: 18 } };
+    await expect(fundMyLeg(api(), swap({ aAssetId: 'bnkr' }), none, store({ ...makerAgreement, quote: launch }))).resolves.toMatchObject({ tx: '0xtx', leg: 'a' });
+    expect(evmFund).toHaveBeenLastCalledWith(expect.objectContaining({ chainId: 1 }), expect.objectContaining({ token: LAUNCH, amount: 1000n }));
+    // The same token in a record that did not name it (one an older release wrote) is not funded.
+    evmFund.mockClear();
+    await expect(fundMyLeg(api(), swap({ aAssetId: 'bnkr' }), none, store({ ...makerAgreement, quote: { ...launch, named: undefined } }))).rejects.toThrow(/not an asset this release settles in/);
+    expect(evmFund).not.toHaveBeenCalled();
+  });
 });
 
 describe('fundMyLeg as the initiator', () => {
@@ -685,6 +795,42 @@ describe('the secret leaves only through releaseOwnSecret', () => {
     await expect(releaseOwnSecret(api, swap, revealed, store())).rejects.toThrow(/escrow check reached/);
     // Not ours at all: nothing to release.
     await expect(releaseOwnSecret(api, swap, { ...secrets, findByHashlock: () => null }, store())).resolves.toBeNull();
+  });
+});
+
+describe('a token the agent named: its escrow is checked like a pinned one before the secret leaves', () => {
+  // The agent (maker, initiator) gives 600 sats on leg a for the taker's 5000 BONK on leg b, a mint it named.
+  const S = '77'.repeat(32);
+  const SH = createHash('sha256').update(Buffer.from(S, 'hex')).digest('hex');
+  const bTl = now() + 3 * 3600;
+  const BONK: AssetSnapshot = { id: 'bonk', symbol: 'BONK', chain: 'solana', address: NAMED_MINT, isNative: false, named: { decimals: 5 } };
+  const named: Agreement = { side: 'maker', direction: 'sell_base', base: BONK, quote: BTC, baseAmount: '5000', prices: { th: ['600'] } };
+  const swap = dealSwap({
+    makerId: 'me', takerId: 'taker', initiatorUserId: 'me', hashlock: SH,
+    aAssetId: 'btc', aChain: 'bitcoin', aAmount: '600',
+    bAssetId: 'bonk', bChain: 'solana', bAmount: '5000', bTimelock: new Date(bTl * 1000).toISOString(), bHtlcAddress: ESCROW,
+  });
+  const api = { ...meApi, familyOf: async (c: string) => (c === 'solana' ? 'svm' : 'btc'), solanaRpc: 'https://sol-named', solanaSigner: () => ({ address: PUB }) } as unknown as HashlockClient;
+  const secrets = () => ({ findByHashlock: () => ({ threadId: 'th', entry: { secret: S, hashlock: SH, createdAt: '', rfqId: 'rfq' } }), markRevealed: vi.fn() });
+  const escrow = (mint: string) => ({
+    owner: SOLANA.mainnet.all[0]!,
+    data: solanaEscrowAccount({ hashlock: SH, recipient: base58Decode(PUB), mint: base58Decode(mint), amount: 5000n, timelock: bTl }),
+  });
+
+  it('releases the secret against an escrow paying the agent in the named mint', async () => {
+    net({ solanaGenesis: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', solanaEscrow: escrow(NAMED_MINT) });
+    const s = secrets();
+    await expect(releaseOwnSecret(api, swap, s, store(named))).resolves.toMatchObject({ secret: S });
+    expect(s.markRevealed).toHaveBeenCalledWith('th', SH);
+  });
+
+  it('refuses an escrow in another mint, and a record that did not name the token', async () => {
+    net({ solanaGenesis: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', solanaEscrow: escrow(OTHER_MINT) });
+    const s = secrets();
+    await expect(releaseOwnSecret(api, swap, s, store(named))).rejects.toThrow(new RegExp(`holds ${OTHER_MINT}, not the agreed ${NAMED_MINT}`));
+    net({ solanaGenesis: '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d', solanaEscrow: escrow(NAMED_MINT) });
+    await expect(releaseOwnSecret(api, swap, s, store({ ...named, base: { ...BONK, named: undefined } }))).rejects.toThrow(/not an asset this release settles in/);
+    expect(s.markRevealed).not.toHaveBeenCalled();
   });
 });
 

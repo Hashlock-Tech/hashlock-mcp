@@ -8,6 +8,7 @@ import { ns, output, s, scalar, toolRegistrar } from './lib/tool.js';
 import { pinnedAsset } from './pinned.js';
 import { normHex, sha256Hex, type AgreementStore, type AssetSnapshot, type SecretStore } from './secrets.js';
 import { claimMyLeg, fundMyLeg, refundMyLeg, releaseOwnSecret } from './settlement.js';
+import { agreeableAsset, assertSettles, isContractOf } from './trust.js';
 
 // ── output schemas: only what an agent acts on next; everything else passes through (lib/tool.ts) ──────────
 /** lib/errors.ts returns a failure as normal content, so every tool's result may be this instead. */
@@ -66,15 +67,28 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
   }
   /** The same for display: an amount shown with lying decimals misleads the agent as surely as one converted with them. */
   const shownDecimals = (id: string) => decimalsOf(id).catch(() => 0);
+  /** An agreed asset's decimals: those read on chain for a token the agent named, else decimalsOf. */
+  const agreedDecimals = async (a: AssetSnapshot) => a.named?.decimals ?? (await decimalsOf(a.id));
 
-  const snapshot = (a: Asset): AssetSnapshot => ({ id: a.id, symbol: a.symbol, chain: a.chain, address: a.address, isNative: a.isNative === true });
-
-  /** The request's terms as the agent sees them now — what a quote from it agrees to. */
-  async function termsOf(rfq: Rfq): Promise<{ direction: Rfq['direction']; base: AssetSnapshot; quote: AssetSnapshot; baseAmount: string }> {
+  /**
+   * The request's terms as the agent sees them now — what a quote from it agrees to — once both assets are
+   * ones this release settles. `contracts` are the agent's own names, "<contract>@<chain>", for tokens the
+   * release does not pin.
+   */
+  async function termsOf(rfq: Rfq, contracts: readonly string[]): Promise<{ direction: Rfq['direction']; base: AssetSnapshot; quote: AssetSnapshot; baseAmount: string }> {
     const base = await assetById(rfq.baseAssetId);
     const quote = await assetById(rfq.quoteAssetId);
     if (!base || !quote) throw new Error(`request ${rfq.id} names an asset that is not in the registry`);
-    return { direction: rfq.direction, base: snapshot(base), quote: snapshot(quote), baseAmount: rfq.baseAmount };
+    // The chain is part of the name: the same address on another chain can be another token.
+    const nameOf = (ref: string, a: Asset) => {
+      const at = ref.lastIndexOf('@');
+      return at > 0 && ref.slice(at + 1).trim().toLowerCase() === a.chain.toLowerCase() && isContractOf(ref.slice(0, at), a) ? ref.slice(0, at) : null;
+    };
+    // A name that is neither asset's is a typo or another token: it must not pass for a check that was not made.
+    const stray = contracts.filter((ref) => !nameOf(ref, base) && !nameOf(ref, quote));
+    if (stray.length) throw new Error(`${stray.join(', ')} is not "<contract>@<chain>" of ${base.symbol}@${base.chain} or ${quote.symbol}@${quote.chain} in request ${rfq.id} — refusing to quote`);
+    const namesOf = (a: Asset) => contracts.flatMap((ref) => nameOf(ref, a) ?? []);
+    return { direction: rfq.direction, base: await agreeableAsset(api, base, namesOf(base)), quote: await agreeableAsset(api, quote, namesOf(quote)), baseAmount: rfq.baseAmount };
   }
 
   async function describeRfq(r: Rfq) {
@@ -181,12 +195,13 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
       'visibility=public → an open RFQ on the board (price optional, negotiated later).',
       'visibility=private → a link-only order at YOUR fixed price (ask_price required); share the returned link with the counterparty; optionally lock it to their wallet via target_address.',
       'PREREQUISITE: your account must have a proven wallet for the asset you GIVE (the account you authenticate as owns it).',
+      'This server settles native coins, the tokens its release pins, and a listed token whose contract you name yourself as "<contract>@<chain>" (its decimals are read on chain through your RPC); it refuses to post anything else.',
     ].join('\n'),
     {
       direction: z.enum(['sell_base', 'buy_base']).describe('sell_base: you give the base asset; buy_base: you receive it'),
-      base_asset: z.string().describe('"SYMBOL@chain" or asset id'),
+      base_asset: z.string().describe('"SYMBOL@chain", "<contract>@<chain>" (a token contract you checked yourself) or asset id'),
       base_amount: z.string().describe('Human decimal amount of the base asset, e.g. "0.05"'),
-      quote_asset: z.string().describe('"SYMBOL@chain" or asset id'),
+      quote_asset: z.string().describe('"SYMBOL@chain", "<contract>@<chain>" (a token contract you checked yourself) or asset id'),
       ask_price: z.string().optional().describe('TOTAL quote-asset amount you ask (not per-unit), at most 8 decimals of its asset (fewer if the asset has fewer); the API refuses more. Required for private orders.'),
       ttl_seconds: z.number().int().positive().max(7 * 86400).default(86400).describe('How long the request stays open, in seconds (default 1 day, at most 7 days)'),
       visibility: z.enum(['public', 'private']).default('public').describe('public: on the board; private: link-only at your fixed ask_price'),
@@ -195,17 +210,19 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
     ann('Post an RFQ', WRITE),
     OUT.createdRfq,
     wrapTool(async (a) => {
-      const base = await api.resolveAsset(a.base_asset);
-      const quote = await api.resolveAsset(a.quote_asset);
+      // Both sides must be ones this agent can settle before anything is posted; a ref given by contract names it.
+      const asset = async (ref: string) => agreeableAsset(api, await api.resolveAsset(ref), [ref.split('@')[0]!]);
+      const base = await asset(a.base_asset);
+      const quote = await asset(a.quote_asset);
       const body: Record<string, unknown> = {
         direction: a.direction,
         baseAssetId: base.id,
-        baseAmount: toBaseUnits(a.base_amount, await decimalsOf(base.id)),
+        baseAmount: toBaseUnits(a.base_amount, await agreedDecimals(base)),
         quoteAssetId: quote.id,
         ttlSeconds: a.ttl_seconds,
         visibility: a.visibility,
       };
-      if (a.ask_price) body.askAmount = toBaseUnits(a.ask_price, await decimalsOf(quote.id));
+      if (a.ask_price) body.askAmount = toBaseUnits(a.ask_price, await agreedDecimals(quote));
       if (a.target_address) body.targetAddress = a.target_address;
       const { rfq } = await api.createRfq(body);
       // The request as THIS agent built it is what it agreed to; an ask price is an acceptance at that price.
@@ -214,8 +231,8 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
       }
       agreements.create(rfq.id, {
         direction: a.direction,
-        base: snapshot(base),
-        quote: snapshot(quote),
+        base,
+        quote,
         baseAmount: body.baseAmount as string,
         ...(body.askAmount ? { ask: body.askAmount as string } : {}),
       });
@@ -253,14 +270,18 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
 
   tool(
     'respond_to_rfq',
-    'Respond to an open RFQ with your price. Opens a private deal thread with the creator; returns the threadId for negotiate/deal_status. price = TOTAL quote-asset amount for the whole base amount (not per-unit). Your quote is your acceptance of that price (as the initiator, this tool accepts it for you with your hashlock): when the creator accepts it, the deal is agreed.',
-    { rfq_id: z.string().uuid().describe('Request id (rfqId) from list_open_rfqs, my_rfqs, create_rfq or a share link'), price: z.string().describe('Total quote-asset amount, human decimal, at most 8 decimals of its asset (fewer if the asset has fewer); the API refuses more') },
+    'Respond to an open RFQ with your price. Opens a private deal thread with the creator; returns the threadId for negotiate/deal_status. price = TOTAL quote-asset amount for the whole base amount (not per-unit). Your quote is your acceptance of that price (as the initiator, this tool accepts it for you with your hashlock): when the creator accepts it, the deal is agreed. This server settles native coins, the tokens its release pins, and a token whose contract you name in `contracts`; it refuses to quote anything else.',
+    {
+      rfq_id: z.string().uuid().describe('Request id (rfqId) from list_open_rfqs, my_rfqs, create_rfq or a share link'),
+      price: z.string().describe('Total quote-asset amount, human decimal, at most 8 decimals of its asset (fewer if the asset has fewer); the API refuses more'),
+      contracts: z.array(z.string()).optional().describe('Each of the request\'s assets this release does not pin, as "<contract>@<chain>" (EVM 0x address or Solana mint) you checked yourself'),
+    },
     ann('Quote an RFQ', WRITE, { destructiveHint: true }),
     OUT.quoted,
-    wrapTool(async ({ rfq_id, price }) => {
+    wrapTool(async ({ rfq_id, price, contracts }) => {
       const { rfq } = await api.getRfq(rfq_id);
-      const base = toBaseUnits(price, await decimalsOf(rfq.quoteAssetId));
-      const terms = await termsOf(rfq);
+      const terms = await termsOf(rfq, contracts ?? []);
+      const base = toBaseUnits(price, await agreedDecimals(terms.quote));
       const { thread } = await api.postQuote(rfq_id, base);
       // A quote is the maker's acceptance of its price (recorded once the quote has its thread; a failure
       // here leaves a quote this process will not settle, never a settlement it did not agree to).
@@ -310,13 +331,15 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
       const priceBase = async (): Promise<{ base: string; rfq: Rfq }> => {
         if (!a.price) throw new Error(`price is required for action=${a.action}`);
         const { rfq } = await api.getThread(a.thread_id);
-        const base = toBaseUnits(a.price, await decimalsOf(rfq.quoteAssetId));
         // Proposing, taking a counter and accepting are each this agent agreeing to `base` in this thread —
         // only on a request it created or quoted here (its side comes from that record, not from the API).
-        if (!agreements.get(rfq.id)) {
+        const ag = agreements.get(rfq.id);
+        if (!ag) {
           throw new Error(`request ${rfq.id} was not created or quoted through this MCP — agree to it with your own wallet's app`);
         }
-        return { base, rfq };
+        await assertSettles(api, ag.base);
+        await assertSettles(api, ag.quote);
+        return { base: toBaseUnits(a.price, await agreedDecimals(ag.quote)), rfq };
       };
       switch (a.action) {
         case 'message': {
@@ -484,7 +507,7 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
   // ── autonomous settlement (signs with the agent's own keys) ──────────────────
   tool(
     'fund_leg',
-    'AUTONOMOUS SETTLEMENT: fund YOUR side of an agreed swap on-chain, signing with the agent\'s own wallet (HASHLOCK_EVM_KEY or a Bankr wallet via HASHLOCK_BANKR_API_KEY / the TRON, BTC or SOLANA key for that leg\'s chain). Funds the leg you give — approves the token (EVM/TRON) and locks it in the HTLC, pays the P2WSH (BTC), or signs the escrow transaction the server builds (Solana). Prerequisites: the deal is agreed and BOTH parties have set their settlement addresses (set_settlement_address). Returns the on-chain tx id. Fund your long leg first if you are the initiator — only under the hashlock of the secret this process generated for the deal. It settles only deals agreed through this MCP (the swap must match the side, assets, amounts and a price you agreed to), only in assets and through contracts pinned in this release for the network your own RPC is on, with a capped fee and timelock. As the counterparty it first reads the initiator\'s escrow on chain and refuses unless it pays YOUR key the agreed asset and amount under the agreed hashlock, with a timelock at least 2h past yours.',
+    'AUTONOMOUS SETTLEMENT: fund YOUR side of an agreed swap on-chain, signing with the agent\'s own wallet (HASHLOCK_EVM_KEY or a Bankr wallet via HASHLOCK_BANKR_API_KEY / the TRON, BTC or SOLANA key for that leg\'s chain). Funds the leg you give — approves the token (EVM/TRON) and locks it in the HTLC, pays the P2WSH (BTC), or signs the escrow transaction the server builds (Solana). Prerequisites: the deal is agreed and BOTH parties have set their settlement addresses (set_settlement_address). Returns the on-chain tx id. Fund your long leg first if you are the initiator — only under the hashlock of the secret this process generated for the deal. It settles only deals agreed through this MCP (the swap must match the side, assets, amounts and a price you agreed to), only in assets pinned in this release or whose contract you named when you agreed, through contracts pinned for the network your own RPC is on, with a capped fee and timelock. As the counterparty it first reads the initiator\'s escrow on chain and refuses unless it pays YOUR key the agreed asset and amount under the agreed hashlock, with a timelock at least 2h past yours.',
     { swap_id: z.string().uuid().describe('Swap id (swap.id from deal_status, or swapId once a deal is agreed)') },
     ann('Fund your leg', WRITE, { destructiveHint: true }),
     OUT.tx,

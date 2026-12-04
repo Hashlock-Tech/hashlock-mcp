@@ -1,5 +1,5 @@
-import { createPublicClient, http } from 'viem';
-import type { HashlockClient, Swap } from './client.js';
+import { createPublicClient, erc20Abi, http } from 'viem';
+import type { Asset, HashlockClient, Swap } from './client.js';
 import { BITCOIN, EVM, MAX_FEE_BPS, MAX_TIMELOCK_SECONDS, NATIVE_SYMBOL, SOLANA, SOLANA_GENESIS, TRON, TRON_GENESIS, type Net, type Rail } from './pinned.js';
 import type { AgreementStore, AssetSnapshot } from './secrets.js';
 
@@ -7,7 +7,7 @@ import type { AgreementStore, AssetSnapshot } from './secrets.js';
  * THE ONE RULE OF TESTER 3.4: the agent never signs, funds or reveals a secret on the API's data alone.
  * This file is where API data meets what the agent knows for itself:
  *  - WHICH NETWORK a chain is, from the agent's own RPC (never /config), and what is pinned there;
- *  - WHICH ASSET a leg is in, as the agent recorded it when it agreed, and only if it is pinned;
+ *  - WHICH ASSET a leg is in, as the agent recorded it when it agreed, and only if it is pinned or the agent named its contract;
  *  - WHAT WAS AGREED — side, assets, amounts — against the swap row, plus a ceiling on fee and timelock.
  * Every settlement path calls these; none re-derives them.
  */
@@ -85,9 +85,11 @@ export async function btcNet(api: HashlockClient): Promise<{ net: Net; network: 
 }
 
 /**
- * The token a leg settles in on `rail`: null for the native coin, else its address — only if pinned. A
- * registry row that is neither native nor has an address is refused everywhere: settling it as the native
- * coin is how a broken token row becomes a payment in the wrong currency.
+ * THE ONE RULE OF WHAT THIS RELEASE SETTLES, at agreement and at settlement alike. The token a leg settles
+ * in on `rail`: null for the native coin, else its address — if pinned, or if the agent named its contract
+ * itself when it agreed (EVM and Solana; no listed TRC-20 exists to name). A registry row that is neither
+ * native nor has an address is refused everywhere: settling it as the native coin is how a broken token row
+ * becomes a payment in the wrong currency.
  */
 export function pinnedToken(rail: Rail, asset: AssetSnapshot, family: 'evm' | 'tron' | 'svm'): string | null {
   if (asset.isNative) {
@@ -98,10 +100,77 @@ export function pinnedToken(rail: Rail, asset: AssetSnapshot, family: 'evm' | 't
   const key = family === 'evm' ? asset.address.toLowerCase() : asset.address;
   const pinned = rail.tokens[key];
   if (!pinned) {
-    throw new Error(`${asset.address} on ${asset.chain} is not an asset this release settles in — settle it with your own wallet, or upgrade @hashlock-tech/mcp`);
+    if (asset.named && family !== 'tron') return key;
+    const or = family === 'tron' ? ' —' : ' unless you name its contract as "<contract>@<chain>", having checked it yourself (create_rfq\'s asset, or respond_to_rfq\'s contracts) — or';
+    throw new Error(`${asset.address} on ${asset.chain} is not an asset this release settles in${or} settle it with your own wallet, or upgrade @hashlock-tech/mcp`);
   }
   if (pinned.symbol !== asset.symbol) throw new Error(`the registry calls ${asset.address} "${asset.symbol}", but it is ${pinned.symbol} — refusing`);
   return key;
+}
+
+/** Whether `contract`, as the agent wrote it, is `asset`'s token: an EVM address in any case, base58 exactly as written. */
+export function isContractOf(contract: string, asset: { address: string | null }): boolean {
+  const c = contract.trim();
+  if (!asset.address) return false;
+  return /^0x[0-9a-f]{40}$/i.test(c) ? c.toLowerCase() === asset.address.toLowerCase() : c === asset.address;
+}
+
+/** The SPL Token program: the only one the Solana escrow program moves tokens through (no Token-2022). */
+const SPL_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+
+/** A token's decimals as the agent's own RPC reads them: the ERC-20's decimals(), or the SPL Token mint's. */
+async function onchainDecimals(family: 'evm' | 'svm', rpc: string, token: string): Promise<number> {
+  if (family === 'evm') return createPublicClient({ transport: http(rpc) }).readContract({ address: token as `0x${string}`, abi: erc20Abi, functionName: 'decimals' });
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [token, { encoding: 'jsonParsed' }] });
+  const res = await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+  if (!res.ok) throw new Error(`Solana RPC ${res.status}`);
+  type Mint = { owner?: string; data?: { parsed?: { type?: string; info?: { decimals?: number } } } };
+  const json = (await res.json()) as { result?: { value?: Mint | null }; error?: { message: string } };
+  const mint = json.result?.value;
+  const decimals = mint?.data?.parsed?.type === 'mint' ? mint.data.parsed.info?.decimals : undefined;
+  if (mint?.owner !== SPL_TOKEN_PROGRAM || typeof decimals !== 'number') {
+    throw new Error(`${token} is not an SPL Token mint on your Solana cluster (Token-2022 is not settled)${json.error ? ` (${json.error.message})` : ''}`);
+  }
+  return decimals;
+}
+
+/**
+ * AN ASSET THIS AGENT MAY AGREE TO: one this release settles on the network the agent's own RPC answers
+ * for — checked before a request or quote is posted, so a deal the agent cannot settle is never agreed. A
+ * token the release does not pin counts only when the agent named its contract (`named`, as it wrote them)
+ * and the chain's decimals are the registry's, so a price is converted as the chain counts it. The snapshot
+ * is what the agreement records and what settlement reads later; the registry is not asked again.
+ */
+export async function agreeableAsset(api: HashlockClient, asset: Asset, named: readonly string[]): Promise<AssetSnapshot> {
+  const snap: AssetSnapshot = { id: asset.id, symbol: asset.symbol, chain: asset.chain, address: asset.address, isNative: asset.isNative === true };
+  const family = await api.familyOf(asset.chain);
+  if ((family === 'evm' || family === 'svm') && !snap.isNative && snap.address && named.some((c) => isContractOf(c, snap))) {
+    const key = family === 'evm' ? snap.address.toLowerCase() : snap.address;
+    const evm = family === 'evm' ? await evmNet(api, asset.chain) : null;
+    const { rail } = evm ?? (await solanaNet(api));
+    if (!rail.tokens[key]) {
+      const decimals = await onchainDecimals(family, evm?.rpcUrl ?? api.solanaRpc, key);
+      if (decimals !== asset.decimals) throw new Error(`${snap.address} on ${asset.chain} has ${decimals} decimals on chain, but the registry says ${asset.decimals} — refusing`);
+      snap.named = { decimals };
+    }
+  }
+  await assertSettles(api, snap);
+  return snap;
+}
+
+/**
+ * WHETHER THIS RELEASE SETTLES `snap` on the network the agent's own RPC answers for: Bitcoin takes native
+ * BTC only, every other chain pinnedToken's rule on that network's rail. Run wherever the agent agrees, so a
+ * record from an older release, or a token a later release no longer pins, is refused before a price is.
+ */
+export async function assertSettles(api: HashlockClient, snap: AssetSnapshot): Promise<void> {
+  const family = await api.familyOf(snap.chain);
+  if (family === 'btc') {
+    if (!snap.isNative || snap.symbol !== 'BTC') throw new Error(`${snap.symbol}@${snap.chain}: a Bitcoin leg can only be native BTC`);
+    return;
+  }
+  const { rail } = family === 'evm' ? await evmNet(api, snap.chain) : family === 'tron' ? await tronNet(api) : await solanaNet(api);
+  pinnedToken(rail, snap, family);
 }
 
 export function assertPinned(list: readonly string[], address: string, what: string, evm = false): void {
