@@ -79,11 +79,13 @@ later) and give it your Bankr key. It is the same server an agent with a private
 - **Your Bankr security settings apply**: the pause, the contract-calls switch, and the per-transaction and
   daily limits on a native-coin leg. A claim and a refund go through Bankr too, so leave the wallet unpaused
   and those settings as they are until every swap is settled or refunded.
-- **If Bankr refuses a funding, fix the cause and call `fund_leg` again on the same deal.** The server sends
-  the same terms again, and the chain lets only one escrow exist per set of terms, so the retry either
-  creates the escrow or is refused having moved nothing. It refuses outright if that escrow already exists,
-  the deal's terms changed since the first attempt, or a release before 1.13.0 made that attempt. A claim or a refund that Bankr refuses can simply be
-  repeated.
+- **Get the settings right before you agree a deal**: each refusal eats into the time left to fund.
+- **If Bankr refuses a funding, fix the cause and call `fund_leg` again on the same deal** — from the same
+  Bankr wallet, before funding closes (`SKILL.md` §5). The server sends the same terms again, and the chain
+  lets only one escrow exist per set of terms, so the retry either creates the escrow or is refused having
+  moved nothing. It refuses outright if that escrow already exists, the deal's terms changed since the first
+  attempt (another wallet is another funder, so other terms), or a release before 1.13.0 made that attempt.
+  A claim or a refund that Bankr refuses can simply be repeated.
 - **Do the whole deal through this server** — post or quote, negotiate, set addresses, then `fund_leg`,
   `claim_leg` (and `refund_leg` after a timelock). It settles only deals agreed through it. Its tools take
   human amounts (`"0.5"`) and assets as `SYMBOL@chain` or `<contract>@chain`; each tool describes itself.
@@ -144,7 +146,7 @@ shorter set of checks that is safe to copy: a transaction's destination alone do
 | `429` | Bankr allows 10 wallet writes a minute; wait and try again. |
 | Not enough ETH for gas | Top up ETH on that chain. |
 
-With the MCP server: after any of these, fix the cause and call the same tool again — `fund_leg` included:
-it sends the same terms again, and refuses if the escrow already exists, the terms changed, or a release
-before 1.13.0 made the first attempt. If it says a transaction "may or may not have been sent", Bankr did not say what it did — look at
+With the MCP server: after any of these, fix the cause and call the same tool again — `fund_leg` included,
+from the same wallet and before funding closes: it sends the same terms again, and refuses if the escrow
+already exists, the terms changed, or a release before 1.13.0 made the first attempt. If it says a transaction "may or may not have been sent", Bankr did not say what it did — look at
 `deal_status` before anything else.
