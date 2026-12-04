@@ -4,7 +4,8 @@
  * hands a compromised or mistaken API its money. So every contract the agent sends value to or reads an
  * escrow from, and every asset it settles in, is listed here PER NETWORK — and the network is the one the
  * agent's own RPC answers for (EVM chain id, TRON/Solana genesis, the Bitcoin key's own network), never
- * the API's say-so. A new deployment or asset reaches agents through a release, not through /config.
+ * the API's say-so. A new deployment or asset reaches agents through a release, not through /config. A
+ * token not listed here settles only when the agent named its contract itself when it agreed (trust.ts).
  *
  * Each network has the CURRENT contracts, the only ones new money goes into (`fund`), and every contract
  * whose escrows may still be read and claimed (`all` = current + retired). A rotation MOVES the old
@@ -13,7 +14,9 @@
  * Sources: mainnet — hashlock-markets README "Chains and contracts (mainnet)", the staging/production
  * GitHub variables and the production asset registry's curated (verified) rows, checked against each
  * token's well-known address; testnets — the dev variables, the 2026-10 remediation roadmap and the dev
- * registry's curated rows.
+ * registry's curated rows. The cbBTC, WETH, EURC and wstETH rows curated on 2026-11-05 were checked on
+ * 2026-12-04 against the registry, the chain (symbol and decimals) and the issuers' own pages (Coinbase,
+ * Circle, Lido, Base, Robinhood Chain). wstETH on Base and WETH on Robinhood Chain are bridged tokens.
  */
 
 export type Net = 'mainnet' | 'testnet';
@@ -48,6 +51,10 @@ export const EVM: Record<number, Rail> = {
       '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48': t('USDC', 6),
       '0xdAC17F958D2ee523a2206206994597C13D831ec7': t('USDT', 6),
       '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599': t('WBTC', 8),
+      '0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf': t('cbBTC', 8),
+      '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2': t('WETH', 18),
+      '0x1aBaEA1f7C830bD89Acc67eC4af516284b1bC33c': t('EURC', 6),
+      '0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0': t('wstETH', 18),
     }),
   },
   8453: {
@@ -56,12 +63,19 @@ export const EVM: Record<number, Rail> = {
     tokens: lower({
       '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913': t('USDC', 6),
       '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2': t('USDT', 6),
+      '0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf': t('cbBTC', 8),
+      '0x4200000000000000000000000000000000000006': t('WETH', 18),
+      '0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42': t('EURC', 6),
+      '0xc1CBa3fCea344f92D9239c08C0568f6F2F0ee452': t('wstETH', 18),
     }),
   },
   4663: {
     fund: [MAINNET_FACTORY],
     all: [MAINNET_FACTORY, RETIRED_FACTORY],
-    tokens: lower({ '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168': t('USDG', 6) }),
+    tokens: lower({
+      '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168': t('USDG', 6),
+      '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73': t('WETH', 18),
+    }),
   },
   11155111: {
     fund: ['0x442c8d7616836470Dace4f3eEF9Ada3B24d18Abf'], // 2026-10-26 round 3
@@ -130,6 +144,8 @@ export const SOLANA: Record<Net, Rail> = {
     tokens: {
       EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: t('USDC', 6),
       Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: t('USDT', 6),
+      HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr: t('EURC', 6), // Circle uses this mint on devnet too: pinned on mainnet only
+      cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij: t('cbBTC', 8),
     },
   },
   testnet: {
