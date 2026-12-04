@@ -331,7 +331,8 @@ TRX figures are at today's energy price; when short, the TRON builder answers `4
    asset and amount, a timelock at least 2 hours after your own leg's — and fund only if all match. The local
    MCP server (`npx -y @hashlock-tech/mcp@latest`, run with your own key) does this for you (Safety rules).
    **Funding closes 35 minutes before the earlier timelock** — fund promptly once you may; after that the
-   builder refuses and the deal can only refund.
+   builder refuses and the deal can only refund. The local MCP server also funds only while your own
+   leg's timelock is at least 45 minutes away.
    **On TRON** (`sign: "tron-txid"`) you get `from` (your login TRON wallet, which signs) and `transactions`
    — for a TRC-20 leg an approve, then the fund.
    Sign each one's `txID`; broadcast the approve, and the fund as soon as the approve is in a block (a few

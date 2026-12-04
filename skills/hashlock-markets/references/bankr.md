@@ -81,7 +81,8 @@ later: `@latest` makes npx fetch it rather than run an older copy installed in t
   and those settings as they are until every swap is settled or refunded.
 - **Get the settings right before you agree a deal**: each refusal eats into the time left to fund.
 - **If Bankr refuses a funding, fix the cause and call `fund_leg` again on the same deal** — from the same
-  Bankr wallet, before funding closes (`SKILL.md` §5). The server sends the same terms again, and the chain
+  Bankr wallet, before funding closes (`SKILL.md` §5) and at least 45 minutes before your own leg's timelock (the
+  server funds no later). The server sends the same terms again, and the chain
   lets only one escrow exist per set of terms, so the retry either creates the escrow or is refused having
   moved nothing. It refuses outright if that escrow already exists, the deal's terms changed since the first
   attempt (another wallet is another funder, so other terms), or a release before 1.13.0 made that attempt.
@@ -147,6 +148,7 @@ shorter set of checks that is safe to copy: a transaction's destination alone do
 | Not enough ETH for gas | Top up ETH on that chain. |
 
 With the MCP server: after any of these, fix the cause and call the same tool again — `fund_leg` included,
-from the same wallet and before funding closes: it sends the same terms again, and refuses if the escrow
+from the same wallet, before funding closes and at least 45 minutes before your own leg's timelock: it sends the
+same terms again, and refuses if the escrow
 already exists, the terms changed, or a release before 1.13.0 made the first attempt. If it says a transaction "may or may not have been sent", Bankr did not say what it did — look at
 `deal_status` before anything else.
