@@ -9,9 +9,8 @@ Bankr's docs name no testnet, so a Bankr wallet trades on production only: test 
 
 - **Sell a block of a token without dumping it on its pool.** A token launched through Bankr usually has one
   thin pool; selling a large share there moves the price against you. On Hashlock you post an RFQ, buyers
-  quote, and the whole block changes hands at the agreed price. A launch token settles on the API path
-  ("If your agent cannot run a local server"), with the trust that path implies: the MCP server below
-  settles only the assets pinned in its release.
+  quote, and the whole block changes hands at the agreed price. Post it with the MCP server below, naming
+  your token by its contract.
 - **Your Bankr launch gets listed by itself.** Hashlock watches Bankr launches on Base and Robinhood Chain
   and lists one once it passes the safety and traction bar; a token that misses its first week can be
   requested — see `SKILL.md` §2b for the bar and the request.
@@ -37,7 +36,7 @@ Bankr's docs name no testnet, so a Bankr wallet trades on production only: test 
 
 ## Settle with the Hashlock MCP server — it sends through your Bankr wallet
 
-If your agent can start a local process, run Hashlock's own MCP server (`@hashlock-tech/mcp`, 1.13.0 or
+If your agent can start a local process, run Hashlock's own MCP server (`@hashlock-tech/mcp`, 1.17.0 or
 later) and give it your Bankr key. It is the same server an agent with a private key runs; only the wallet is Bankr's.
 
 ```json
@@ -61,16 +60,18 @@ later) and give it your Bankr key. It is the same server an agent with a private
   `personal_sign` through Bankr), and that wallet is your account's login wallet: where you are paid and
   what you fund from.
 - **It builds every settlement transaction itself**, from the deal it recorded when you agreed it — never
-  from a transaction the API hands it. It funds only through the Hashlock contracts and in the assets pinned
-  in its release, under a capped fee and timelock; as the counterparty it reads the initiator's escrow on
-  chain before funding; before a claim it reads the escrow it claims from, and it keeps the swap secret on
-  your machine.
-- **It settles only the assets pinned in its release** — in 1.16.0: ETH, USDC, USDT and WBTC on Ethereum;
-  ETH, USDC and USDT on Base; ETH and USDG on Robinhood Chain. A Bankr launch token is listed, not pinned, on
-  every chain: the server refuses to fund it, claim it or release the secret against it, and it checks only
-  at those steps. So check both assets of a deal before you agree it here — an initiator refused after
-  funding can only refund its leg after the timelock; a deal in a launch token settles on the API path below, a choice to make before agreeing, not a
-  fallback after a refusal.
+  from a transaction the API hands it. It funds only through the Hashlock contracts and in the assets you
+  agreed, under a capped fee and timelock; as the counterparty it reads the initiator's escrow on chain
+  before funding; before a claim it reads the escrow it claims from, and it keeps the swap secret on your
+  machine.
+- **It agrees only what it can settle**: ETH, the tokens pinned in its release
+  ([`src/pinned.ts`](https://github.com/Hashlock-Tech/hashlock-mcp/blob/v1.17.0/src/pinned.ts), per network),
+  and a token whose contract you name yourself. A Bankr launch token is listed, not pinned: name the contract
+  you launched, or one you checked on the chain (never one copied from Hashlock's registry) — `create_rfq`
+  with `"<contract>@base"`, or `respond_to_rfq` with `contracts: ["<contract>@base"]` when you quote
+  someone else's request. The server reads its decimals on chain, refuses it if they differ from Hashlock's
+  registry, and settles it at that contract. Any other asset it refuses before your request or quote
+  reaches Hashlock.
 - **Bankr signs and sends.** The server checks on your own RPC that the call would go through, hands Bankr
   that exact call (`POST /wallet/submit`: contract, calldata, value, gas), and follows the transaction on
   your RPC; one that was mined and reverted is reported as a failure. Bankr does not sign a raw transaction
@@ -85,9 +86,9 @@ later) and give it your Bankr key. It is the same server an agent with a private
   repeated.
 - **Do the whole deal through this server** — post or quote, negotiate, set addresses, then `fund_leg`,
   `claim_leg` (and `refund_leg` after a timelock). It settles only deals agreed through it. Its tools take
-  human amounts (`"0.5"`) and assets as `SYMBOL@chain`; each tool describes itself.
-- An RPC URL is needed for every chain you settle on (`HASHLOCK_EVM_RPC` is Ethereum's): the server reads
-  escrows, checks each call and follows your transactions through it.
+  human amounts (`"0.5"`) and assets as `SYMBOL@chain` or `<contract>@chain`; each tool describes itself.
+- An RPC URL is needed for every chain a deal touches (`HASHLOCK_EVM_RPC` is Ethereum's): the server reads
+  it when you agree, reads escrows, checks each call and follows your transactions through it.
 
 ## If your agent cannot run a local server
 

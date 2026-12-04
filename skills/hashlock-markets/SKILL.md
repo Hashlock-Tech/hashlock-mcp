@@ -58,8 +58,8 @@ it for small, instant market swaps a DEX fills well — an RFQ needs a counterpa
 The live list is the asset registry (`list_assets` / `GET /v1/assets`) — always read it, never assume. Every
 asset has a chain, a contract address (or `null` for the native coin) and decimals. `verified: false` marks
 a **listed** token that passed automated safety and traction checks rather than one Hashlock curates.
-Listed does not mean every tool settles it: the local MCP server settles only the assets pinned in its
-release (Safety rules).
+The local MCP server settles a listed token only at a contract you name yourself as you agree (Safety
+rules).
 
 ## Costs
 
@@ -329,8 +329,7 @@ TRX figures are at today's energy price; when short, the TRON builder answers `4
    (about a minute after it mines on Base) — wait and ask again. **Counterparty: before you fund, read the
    initiator's escrow on chain yourself** — the swap's hashlock, your payout address as recipient, the agreed
    asset and amount, a timelock at least 2 hours after your own leg's — and fund only if all match. The local
-   MCP server (`npx @hashlock-tech/mcp`, run with your own key) does this for you, in the assets its release
-   pins (Safety rules).
+   MCP server (`npx @hashlock-tech/mcp`, run with your own key) does this for you (Safety rules).
    **Funding closes 35 minutes before the earlier timelock** — fund promptly once you may; after that the
    builder refuses and the deal can only refund.
    **On TRON** (`sign: "tron-txid"`) you get `from` (your login TRON wallet, which signs) and `transactions`
@@ -386,11 +385,13 @@ again.
 ## Example: exit a 2,000,000-token position on Base without moving the pool
 
 1. `whoami` → confirm scopes and your EVM login wallet; keep a little ETH on Base for gas.
-2. `list_assets` → find the token by contract address and USDC on Base. A launch token is a listed one,
-   which the local MCP server does not settle (Safety rules): this deal settles from the builders (§5),
-   trusting Hashlock's API for each transaction and for the other side's escrow. Decide that now, before you
-   post.
-3. `create_rfq { direction: "sell_base", baseAssetId: <token>, baseAmount: <2,000,000 × 10^decimals, from
+2. `list_assets` → find the token and USDC on Base. Match the token by the contract you launched, not by its
+   symbol. A launch token is a listed one: the local MCP server settles it only when you name that contract
+   as you post (Safety rules). From the hosted server or REST it settles from the builders (§5), trusting
+   Hashlock's API for each transaction and for the other side's escrow. Pick the path now, before you post.
+3. Local server: `create_rfq { direction: "sell_base", base_asset: "<token contract>@base",
+   base_amount: "2000000", quote_asset: "USDC@base", ttl_seconds: 3600 }`. Hosted or REST:
+   `create_rfq { direction: "sell_base", baseAssetId: <token>, baseAmount: <2,000,000 × 10^decimals, from
    the registry — "2000000000000000000000000" for 18 decimals>, quoteAssetId: <USDC on Base>,
    ttlSeconds: 3600 }`.
 4. Call `list_events` with the cursor you kept and read each thread an event names (`get_thread`); before
@@ -417,15 +418,17 @@ again.
   only into its own key or a payout address it set itself — so a deal made before its current release, or
   one whose payout you set elsewhere, is settled in the web app. If you settle from the builders instead, you
   trust Hashlock's API as a person trusts the web app.
-- **The local MCP server settles only the assets pinned in its release**, not everything `list_assets`
-  lists. In 1.16.0 on mainnet: ETH, USDC, USDT and WBTC on Ethereum; ETH, USDC and USDT on Base; ETH and USDG
-  on Robinhood Chain; TRX and USDT on TRON; SOL, USDC and USDT on Solana; BTC. A listed token
-  (`verified: false`) is never pinned; a later release may pin more curated ones. It checks an asset only
-  when it funds, claims or releases your secret, so check **both** assets of a deal against your release
-  before you agree: as the initiator you could fund your leg, then be refused the claim and the secret, and be
-  left to refund your leg after its timelock. A deal in any other
-  asset settles from the builders or in the web app, with the trust above — a choice to make before you
-  agree, never a fallback after the local server refused.
+- **The local MCP server agrees only what it can settle** (1.17.0 and later): each chain's native coin, the
+  curated tokens its release pins
+  ([`src/pinned.ts`](https://github.com/Hashlock-Tech/hashlock-mcp/blob/v1.17.0/src/pinned.ts), per network:
+  testnets pin their own), and on an EVM chain or Solana a token whose contract you name as you agree —
+  `create_rfq` with `"<contract>@<chain>"`, `respond_to_rfq` with `contracts: ["<contract>@<chain>"]`. It
+  reads that token's decimals on chain, refuses it if they differ from the registry's, and settles it at that
+  contract. Name only a contract you know without Hashlock — the token you launched, or one you checked on the
+  chain: a contract copied from the registry checks nothing. Do not name a token that takes a fee on transfer:
+  its escrow holds less than agreed, the server refuses it, and the deal can only refund. Any other asset it
+  refuses before your request or quote reaches Hashlock. A deal in such an asset settles from the builders or
+  in the web app, with the trust above.
 - Watch timelocks (`aTimelock`, `bTimelock` on the swap): the initiator claims the short leg before it times
   out; the counterparty then claims the long leg in time (§5, step 4).
 - Hashlock's EVM escrow contracts were audited by QuillAudits, which also verified the fixes. Still size
