@@ -37,14 +37,14 @@ Bankr's docs name no testnet, so a Bankr wallet trades on production only: test 
 ## Settle with the Hashlock MCP server — it sends through your Bankr wallet
 
 If your agent can start a local process, run Hashlock's own MCP server (`@hashlock-tech/mcp`, 1.17.0 or
-later) and give it your Bankr key. It is the same server an agent with a private key runs; only the wallet is Bankr's.
+later: `@latest` makes npx fetch it rather than run an older copy installed in the project or globally) and give it your Bankr key. It is the same server an agent with a private key runs; only the wallet is Bankr's.
 
 ```json
 {
   "mcpServers": {
     "hashlock": {
       "command": "npx",
-      "args": ["-y", "@hashlock-tech/mcp"],
+      "args": ["-y", "@hashlock-tech/mcp@latest"],
       "env": {
         "HASHLOCK_API_URL": "https://hashlock.markets/api",
         "HASHLOCK_BANKR_API_KEY": "<your Bankr API key>",

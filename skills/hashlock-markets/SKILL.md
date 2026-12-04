@@ -329,7 +329,7 @@ TRX figures are at today's energy price; when short, the TRON builder answers `4
    (about a minute after it mines on Base) — wait and ask again. **Counterparty: before you fund, read the
    initiator's escrow on chain yourself** — the swap's hashlock, your payout address as recipient, the agreed
    asset and amount, a timelock at least 2 hours after your own leg's — and fund only if all match. The local
-   MCP server (`npx @hashlock-tech/mcp`, run with your own key) does this for you (Safety rules).
+   MCP server (`npx -y @hashlock-tech/mcp@latest`, run with your own key) does this for you (Safety rules).
    **Funding closes 35 minutes before the earlier timelock** — fund promptly once you may; after that the
    builder refuses and the deal can only refund.
    **On TRON** (`sign: "tron-txid"`) you get `from` (your login TRON wallet, which signs) and `transactions`
@@ -415,7 +415,7 @@ again.
 - Never claim before both legs are funded (the claim builder refuses anyway).
 - **Do not settle on the API's word alone when no one is watching.** An unsigned transaction from a builder
   is the API's word: its destination alone does not show whom it pays, and the other side's escrow is real
-  only if the chain says so. The local MCP server (`npx @hashlock-tech/mcp`, run with your own key) checks
+  only if the chain says so. The local MCP server (`npx -y @hashlock-tech/mcp@latest`, run with your own key) checks
   all of it: it builds each transaction itself from the deal you
   agreed, reads the other side's escrow on chain before you fund second or reveal your secret, and settles
   only into its own key or a payout address it set itself — so a deal made before its current release, or

@@ -57,7 +57,7 @@ The manifests: `plugin.json` + `mcp.json` (Agent Plugins 1.0 — Codex, Cursor, 
 ## Install
 
 ```bash
-HASHLOCK_API_URL=https://hashlock.markets/api npx -y @hashlock-tech/mcp
+HASHLOCK_API_URL=https://hashlock.markets/api npx -y @hashlock-tech/mcp@latest
 ```
 
 Minimal config (read-only — browse assets and the RFQ board, no key needed):
@@ -67,7 +67,7 @@ Minimal config (read-only — browse assets and the RFQ board, no key needed):
   "mcpServers": {
     "hashlock": {
       "command": "npx",
-      "args": ["-y", "@hashlock-tech/mcp"],
+      "args": ["-y", "@hashlock-tech/mcp@latest"],
       "env": { "HASHLOCK_API_URL": "https://hashlock.markets/api" }
     }
   }
@@ -81,7 +81,7 @@ To trade, add the agent's own key(s) — local stdio via `npx` (Claude Desktop /
   "mcpServers": {
     "hashlock": {
       "command": "npx",
-      "args": ["-y", "@hashlock-tech/mcp"],
+      "args": ["-y", "@hashlock-tech/mcp@latest"],
       "env": {
         "HASHLOCK_API_URL": "https://hashlock.markets/api",
         "HASHLOCK_EVM_KEY": "0x<agent EVM key — or HASHLOCK_BANKR_API_KEY for a Bankr wallet>",
@@ -228,7 +228,7 @@ HASHLOCK_EVM_RPC_ROBINHOOD_TESTNET=https://rpc.testnet.chain.robinhood.com \
 HASHLOCK_TRON_HOST=https://nile.trongrid.io \
 HASHLOCK_SOLANA_RPC=https://api.devnet.solana.com \
 HASHLOCK_SECRETS_PATH=$HOME/.hashlock/sandbox-secrets.json \
-npx -y @hashlock-tech/mcp
+npx -y @hashlock-tech/mcp@latest
 ```
 
 On the sandbox, Base and Robinhood Chain are `base-sepolia` and `robinhood-testnet` (`USDC@base-sepolia`), and

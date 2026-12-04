@@ -6,7 +6,7 @@
 runtime: "stdio"
 start:
   command: "npx"
-  args: ["-y", "@hashlock-tech/mcp"]
+  args: ["-y", "@hashlock-tech/mcp@latest"]
 
 config:
   type: "object"

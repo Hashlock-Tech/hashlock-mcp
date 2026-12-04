@@ -8,7 +8,7 @@ The MCP server for **Hashlock Markets** — non-custodial cross-chain OTC tradin
 
 ## Quick Install
 
-### Option 1: npx (no install needed)
+### npx (no install needed)
 
 Add this to your MCP client configuration:
 
@@ -17,7 +17,7 @@ Add this to your MCP client configuration:
   "mcpServers": {
     "hashlock": {
       "command": "npx",
-      "args": ["-y", "@hashlock-tech/mcp"],
+      "args": ["-y", "@hashlock-tech/mcp@latest"],
       "env": {
         "HASHLOCK_API_URL": "https://hashlock.markets/api",
         "HASHLOCK_EVM_KEY": "0x<dedicated agent private key>"
@@ -28,14 +28,6 @@ Add this to your MCP client configuration:
 ```
 
 The server logs in autonomously via SIWE with that key (nonce → sign → JWT, refreshed on expiry). For a Bankr wallet, which has no key to export, set `HASHLOCK_BANKR_API_KEY` instead of `HASHLOCK_EVM_KEY`: the server builds and checks each transaction, Bankr signs and sends it. Alternatively set `HASHLOCK_TOKEN` to a ready JWT. With neither, read-only tools still work.
-
-### Option 2: Global install
-
-```bash
-npm install -g @hashlock-tech/mcp
-```
-
-Then use `"command": "hashlock-mcp"` in the config instead of npx.
 
 ### Test on the sandbox first
 
