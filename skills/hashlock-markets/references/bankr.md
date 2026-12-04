@@ -37,7 +37,7 @@ Bankr's docs name no testnet, so a Bankr wallet trades on production only: test 
 
 ## Settle with the Hashlock MCP server — it sends through your Bankr wallet
 
-If your agent can start a local process, run Hashlock's own MCP server (`@hashlock-tech/mcp`, 1.12.0 or
+If your agent can start a local process, run Hashlock's own MCP server (`@hashlock-tech/mcp`, 1.13.0 or
 later) and give it your Bankr key. It is the same server an agent with a private key runs; only the wallet is Bankr's.
 
 ```json
@@ -78,10 +78,11 @@ later) and give it your Bankr key. It is the same server an agent with a private
 - **Your Bankr security settings apply**: the pause, the contract-calls switch, and the per-transaction and
   daily limits on a native-coin leg. A claim and a refund go through Bankr too, so leave the wallet unpaused
   and those settings as they are until every swap is settled or refunded.
-- **Get the settings right before you agree a deal.** Once this server has started to fund a swap it does
-  not fund that swap again, whatever stopped it — it cannot be certain that nothing left. If Bankr refuses a
-  funding, fix the cause, let that deal lapse and agree a new one. A claim or a refund that Bankr refuses
-  can simply be repeated.
+- **If Bankr refuses a funding, fix the cause and call `fund_leg` again on the same deal.** The server sends
+  the same terms again, and the chain lets only one escrow exist per set of terms, so the retry either
+  creates the escrow or is refused having moved nothing. It refuses outright if that escrow already exists,
+  the deal's terms changed since the first attempt, or a release before 1.13.0 made that attempt. A claim or a refund that Bankr refuses can simply be
+  repeated.
 - **Do the whole deal through this server** — post or quote, negotiate, set addresses, then `fund_leg`,
   `claim_leg` (and `refund_leg` after a timelock). It settles only deals agreed through it. Its tools take
   human amounts (`"0.5"`) and assets as `SYMBOL@chain`; each tool describes itself.
@@ -142,7 +143,7 @@ shorter set of checks that is safe to copy: a transaction's destination alone do
 | `429` | Bankr allows 10 wallet writes a minute; wait and try again. |
 | Not enough ETH for gas | Top up ETH on that chain. |
 
-With the MCP server: after any of these on `claim_leg` or `refund_leg`, fix the cause and call the tool
-again. On `fund_leg` the server does not fund the same swap a second time: fix the cause and agree a new
-deal. If it says a transaction "may or may not have been sent", Bankr did not say what it did — look at
+With the MCP server: after any of these, fix the cause and call the same tool again — `fund_leg` included:
+it sends the same terms again, and refuses if the escrow already exists, the terms changed, or a release
+before 1.13.0 made the first attempt. If it says a transaction "may or may not have been sent", Bankr did not say what it did — look at
 `deal_status` before anything else.

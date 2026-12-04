@@ -125,9 +125,9 @@ allowed recipients on the key) instead of `HASHLOCK_EVM_KEY`. The server still b
 itself from the deal it recorded and checks on your RPC that the call would go through; it then hands Bankr
 that exact call to sign and send (`POST /wallet/submit`) and follows the transaction on your RPC. Bankr does
 not sign a raw transaction for someone else to broadcast, so what goes on chain is Bankr's to send, and the
-wallet's security settings and spending limits apply. As with a local key, once the server has started to
-fund a swap it does not fund it again, whatever stopped it — so set the wallet up before agreeing a deal; a claim
-or a refund that Bankr refuses can be repeated. When Bankr does not say what it did with a transaction, it may be
+wallet's security settings and spending limits apply. As with a local EVM or TRON key, a funding that failed
+can be sent again with `fund_leg` on the same terms (from 1.13.0) — the chain lets one escrow exist per set of terms,
+and the server refuses if it already exists, the terms changed, or a release before 1.13.0 made the first attempt; a claim or a refund that Bankr refuses can be repeated. When Bankr does not say what it did with a transaction, it may be
 out, and the server says so. A claim
 and a refund go through Bankr too: leave the wallet unpaused and those settings as they are until every swap is
 settled or refunded.
