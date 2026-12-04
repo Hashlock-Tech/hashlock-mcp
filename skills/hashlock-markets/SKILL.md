@@ -358,7 +358,10 @@ TRX figures are at today's energy price; when short, the TRON builder answers `4
    - The escrow counts as paid only once it holds at least 1000 sats in total: never agree to a Bitcoin leg
      below that.
 3. **Claim — initiator.** Once both legs are funded, `build_claim` / `POST …/legs/{leg}/claim
-   { "secret": "<hex>" }` on the leg you **receive**, sign, send. This puts the secret on chain.
+   { "secret": "<hex>" }` on the leg you **receive**, sign, send. This puts the secret on chain, and with it
+   the counterparty can claim your own leg. **So first read the counterparty's escrow on chain yourself** — the swap's
+   hashlock, your payout address as recipient, the agreed asset and amount, at least 15 minutes left to its
+   timelock — and claim only if all match. The local MCP server does this before your secret leaves it.
 4. **Counterparty — the one step you must not miss.** Once the secret is public, Hashlock's keeper usually
    claims the leg you receive (the initiator's long leg) on EVM, TRON and Solana, paying your fixed payout
    address. **Do not rely on it**: watch `swap_status`, and

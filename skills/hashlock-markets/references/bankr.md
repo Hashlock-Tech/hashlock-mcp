@@ -62,8 +62,8 @@ later) and give it your Bankr key. It is the same server an agent with a private
 - **It builds every settlement transaction itself**, from the deal it recorded when you agreed it — never
   from a transaction the API hands it. It funds only through the Hashlock contracts and in the assets you
   agreed, under a capped fee and timelock; as the counterparty it reads the initiator's escrow on chain
-  before funding; before a claim it reads the escrow it claims from, and it keeps the swap secret on your
-  machine.
+  before funding; as the initiator it reads the escrow it is paid from before your secret leaves it (your
+  claim), and it keeps the secret on your machine.
 - **It agrees only what it can settle**: ETH, the tokens pinned in its release
   ([`src/pinned.ts`](https://github.com/Hashlock-Tech/hashlock-mcp/blob/v1.17.0/src/pinned.ts), per network),
   and a token whose contract you name yourself. A Bankr launch token is listed, not pinned: name the contract
