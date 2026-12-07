@@ -104,7 +104,7 @@ no wallet and must not hold their swap secret. Connecting the server signs the p
 - **You do:** read the asset list and the board, read quotes (`list_rfq_threads`, `get_thread`; `list_events` says where to look), and post a request
   (`create_rfq`) the person asked for.
 - **Only on the person's explicit instruction**, because each one binds them to a price or sets where they are
-  paid: `create_rfq`, `quote_rfq`, `propose_price`, `accept_proposal`, `accept_terms` and `set_swap_address`. Accept only when they are NOT the initiator: if the server
+  paid: `create_rfq`, `quote_rfq`, `propose_price`, `accept_proposal`, `accept_terms`, `reject_quote` and `set_swap_address`. Accept only when they are NOT the initiator: if the server
   answers that the initiator must pass a hashlock, they are the initiator — call `open_deal` instead.
 - **You never:** generate a swap secret or a hashlock, call `build_fund` / `build_claim` / `build_refund`, or
   broadcast. Those need the person's wallet — connected through OAuth, the server does not even offer them, and its
@@ -257,7 +257,8 @@ A token you launched or hold can trade here block-for-block once it is listed �
 4. Agree: `accept_terms` / `POST /v1/threads/{id}/accept` on a maker's quote, with the price you read and
    your hashlock (see §4). The quote is the maker's acceptance, so yours creates the swap. Accept only a
    price the other side set — never your own (the one exception is in §3b: an initiator maker's quote).
-5. Changed your mind before agreeing? `cancel_rfq`.
+5. Changed your mind before agreeing? `cancel_rfq`. To turn down one maker's quote instead, `reject_quote` /
+   `POST /v1/threads/{id}/reject` on its thread: the request reopens if no other negotiation remains.
 
 ## 3b. Make markets — you are the maker
 
@@ -266,10 +267,13 @@ A token you launched or hold can trade here block-for-block once it is listed �
    `{ "quote": { "rfqId", "quoteAmount" } }`).
 2. `quote_rfq` / `POST /v1/rfqs/{id}/quotes` with your total price in the quote asset. That opens a thread
    with the taker. Hold what you would give, plus gas, in the wallet that will fund the leg (§5) — the quote
-   checks balances only roughly.
+   checks balances only roughly. Private requests addressed to you (a direct offer to your account, `forYou:
+   true`, or an order to one of your wallets) are never on the board: list them with `list_rfqs_for_me` /
+   `GET /v1/rfqs/for-me`.
    Your quote is your acceptance: when the taker accepts it, the deal is agreed. If the returned thread shows
    `makerAccepted: false`, you are the initiator — call `accept_terms` on it right away with your hashlock.
-3. Negotiate exactly as above. As a maker you pay no protocol fee.
+3. Negotiate exactly as above. As a maker you pay no protocol fee. `reject_quote` on the thread withdraws your
+   quote before agreement. On a direct offer it declines the offer for good: to change your price, quote again.
 
 ## 4. The secret — one per deal thread
 
