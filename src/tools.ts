@@ -105,6 +105,7 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
       visibility: r.visibility,
       status: r.status,
       expiresAt: r.expiresAt,
+      ...(r.forYou ? { forYou: true, from: r.from ?? null } : {}),
     };
   }
 
@@ -315,7 +316,7 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
       '- propose: counter with a new TOTAL price (price required). Proposing a price is agreeing to it: when the counterparty takes it, the deal is agreed.',
       '- accept_proposal: take the price the counterparty proposed (price required: the pendingPrice shown by deal_status or my_deals) — they agreed to it by proposing, so this agrees the deal. As with accept, the initiator\'s secret is generated locally and only its hashlock is sent.',
       '- accept: accept the price on the table (price required: the currentPrice shown by deal_status or my_deals) — needed only when youAccepted is false — your own quote or proposal normally already counts (except an initiator\'s on an older server). When both sides have accepted, the HTLC swap is created. If you are the initiator (fund the long leg), a swap secret is generated LOCALLY on this machine and only its sha256 hashlock is sent — retrieve it later with get_deal_secret.',
-      '- reject: decline and close the deal',
+      "- reject: before the deal is agreed, end this negotiation. As the maker it withdraws your quote; as the requester it declines the maker's quote. The thread and the maker's quote are deleted, and the request reopens if no other negotiation on it remains. On a direct offer to you (forYou: true, see rfqs_for_me), it declines the offer itself, for good: nothing reopens. To change your price there, quote again with respond_to_rfq instead.",
       'Accepting names the price on purpose: if it changed since you read the deal, the accept is refused — read it again and decide.',
     ].join('\n'),
     {
@@ -388,6 +389,15 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
     ann('List your RFQs', READ),
     OUT.rfqs,
     wrapTool(async () => okContent(await Promise.all((await api.myRfqs()).rfqs.map(describeRfq)))),
+  );
+
+  tool(
+    'rfqs_for_me',
+    'The 100 newest open private requests addressed to you: a direct offer to your account (forYou: true, with `from`, the sender\'s public name and record) or an order addressed to a wallet on your account. They never appear on the board (list_open_rfqs). Answering means quoting (respond_to_rfq), a price you commit to. No call declines an offer you have not answered: the person declines it on the site, or it expires. Once answered, negotiate action=reject on its thread declines it. Takes no parameters.',
+    {},
+    ann('List requests addressed to you', READ),
+    OUT.rfqs,
+    wrapTool(async () => okContent(await Promise.all((await api.rfqsForMe()).rfqs.map(describeRfq)))),
   );
 
   tool(

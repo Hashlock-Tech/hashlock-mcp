@@ -75,6 +75,9 @@ export interface Rfq {
   status: string;
   expiresAt: string;
   createdAt: string;
+  /** A direct offer to you (rfqs_for_me, get_rfq): `from` is its sender as the site shows them. */
+  forYou?: true;
+  from?: unknown;
 }
 export interface Thread {
   id: string;
@@ -696,6 +699,7 @@ export class HashlockClient {
   reject = (id: string) => this.req(`/threads/${id}/reject`, { body: {} });
 
   myRfqs = () => this.req<{ rfqs: Rfq[] }>('/me/rfqs');
+  rfqsForMe = () => this.req<{ rfqs: Rfq[] }>('/me/rfqs/for-me?limit=100');
   myThreads = () => this.req<{ threads: Thread[] }>('/me/threads');
   getSwap = (id: string) => this.req<{ swap: Swap }>(`/swaps/${id}`);
   /** `leg` names the column when both legs are on one chain (API task #57); the server requires it then. */

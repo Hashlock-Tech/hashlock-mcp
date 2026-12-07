@@ -37,7 +37,7 @@ const DESTRUCTIVE = {
 };
 
 describe.each([
-  ['stdio', stdio, 18],
+  ['stdio', stdio, 19],
   ['hosted', hosted, 29],
 ] as const)('%s tool definitions', (name, build, count) => {
   const tools = build();

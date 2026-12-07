@@ -56,6 +56,7 @@ describe('stdio tools: every result validates against its output schema', async 
       return { rfq };
     },
     myRfqs: async () => ({ rfqs: [rfq, { ...rfq, visibility: 'private', askAmount: '3500000000' }] }),
+    rfqsForMe: async () => ({ rfqs: [{ ...rfq, creatorId: undefined, visibility: 'private', askAmount: '3500000000', forYou: true, from: { name: 'desk', stats: null } }] }),
     myThreads: async () => ({ threads: [thread, { ...thread, status: 'open', pendingAmount: '3400000000', pendingBy: 'u2', makerAccepted: false }] }),
     getThread: async () => ({ thread, rfq, messages: [{ id: 'm', threadId: ID, senderId: 'u2', kind: 'chat', body: 'hi', amount: null, createdAt: '2026-11-02T00:00:00Z' }], swap }),
     postMessage: async () => ({}),
@@ -66,7 +67,7 @@ describe('stdio tools: every result validates against its output schema', async 
   const call = await connect((s) => registerTools(s, api as never, secrets as never, {} as never));
 
   it('list tools return the JSON array as text and { items } as structuredContent', async () => {
-    for (const name of ['list_assets', 'list_open_rfqs', 'my_rfqs', 'my_deals']) {
+    for (const name of ['list_assets', 'list_open_rfqs', 'my_rfqs', 'rfqs_for_me', 'my_deals']) {
       const r = await call(name);
       expect(r.structuredContent, name).toEqual({ items: JSON.parse(r.content[0]!.text) });
       expect((r.structuredContent!.items as unknown[]).length, name).toBeGreaterThan(0);

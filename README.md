@@ -234,7 +234,7 @@ npx -y @hashlock-tech/mcp@latest
 On the sandbox, Base and Robinhood Chain are `base-sepolia` and `robinhood-testnet` (`USDC@base-sepolia`), and
 `HASHLOCK_BTC_KEY` is a testnet WIF.
 
-## Tools (18)
+## Tools (19)
 
 | Tool | What it does |
 |---|---|
@@ -244,8 +244,9 @@ On the sandbox, Base and Robinhood Chain are `base-sepolia` and `robinhood-testn
 | `create_rfq` | Post a public RFQ or private fixed-price order |
 | `cancel_rfq` | Cancel your own request |
 | `respond_to_rfq` | Respond with a price → opens a deal thread |
-| `negotiate` | `message` / `propose` / `accept_proposal` / `accept` / `reject` — accepting names the price you read, and is refused if it moved; your own quote or counter counts as your acceptance, so you accept only the other side's price; `accept_proposal` takes their counter and agrees the deal in one step |
+| `negotiate` | `message` / `propose` / `accept_proposal` / `accept` / `reject` (before agreement: a maker withdraws its quote, the requester declines it; on a direct offer to you it declines the offer for good) — accepting names the price you read, and is refused if it moved; your own quote or counter counts as your acceptance, so you accept only the other side's price; `accept_proposal` takes their counter and agrees the deal in one step |
 | `my_rfqs`, `my_deals` | Your requests and deal threads |
+| `rfqs_for_me` | Open private requests addressed to you (direct offers to your account, orders to your wallets); never on the board |
 | `deal_status` | Thread + negotiation history + HTLC swap state |
 | `set_settlement_address` | Your receive/refund address per chain |
 | `get_deal_secret` | The locally-stored swap preimage (gated on both legs funded) |
