@@ -256,6 +256,15 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
   );
 
   tool(
+    'decline_offer',
+    'Decline a direct offer to you (forYou: true, see rfqs_for_me), answered or not, for good: the request becomes declined, any negotiation on it closes, and its sender is told. Only the trader the offer is for can decline it, before it expires. Declining it again returns the same request.',
+    { rfq_id: z.string().uuid().describe('Request id (rfqId) of the direct offer, from rfqs_for_me') },
+    ann('Decline a direct offer', WRITE, { destructiveHint: true, idempotentHint: true }),
+    OUT.rfq,
+    wrapTool(async ({ rfq_id }) => okContent(await describeRfq((await api.declineOffer(rfq_id)).rfq))),
+  );
+
+  tool(
     'set_profile',
     "Set this account's username and whether the accounts it trades with see it. " +
       'An account is anonymous until it goes public. While it is public, every account it has a thread with — past deals included — sees its username and, beside it, its track record over ALL its swaps (deals, walk-aways, speed). ' +
@@ -384,7 +393,7 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
 
   tool(
     'my_rfqs',
-    'Your 100 most recent requests and private orders, in every status (open, negotiating, agreed, filled, expired, cancelled). The board (list_open_rfqs) shows only public ones that are open or negotiating. Takes no parameters.',
+    'Your 100 most recent requests and private orders, in every status (open, negotiating, agreed, filled, expired, cancelled, declined). The board (list_open_rfqs) shows only public ones that are open or negotiating. Takes no parameters.',
     {},
     ann('List your RFQs', READ),
     OUT.rfqs,
@@ -393,7 +402,7 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
 
   tool(
     'rfqs_for_me',
-    'The 100 newest open private requests addressed to you: a direct offer to your account (forYou: true, with `from`, the sender\'s public name and record) or an order addressed to a wallet on your account. They never appear on the board (list_open_rfqs). Answering means quoting (respond_to_rfq), a price you commit to. No call declines an offer you have not answered: the person declines it on the site, or it expires. Once answered, negotiate action=reject on its thread declines it. Takes no parameters.',
+    'The 100 newest open private requests addressed to you: a direct offer to your account (forYou: true, with `from`, the sender\'s public name and record) or an order addressed to a wallet on your account. They never appear on the board (list_open_rfqs). Answering means quoting (respond_to_rfq), a price you commit to. decline_offer turns a direct offer down; once answered, negotiate action=reject on its thread declines it too. Takes no parameters.',
     {},
     ann('List requests addressed to you', READ),
     OUT.rfqs,

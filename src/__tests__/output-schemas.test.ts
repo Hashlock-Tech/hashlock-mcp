@@ -61,6 +61,7 @@ describe('stdio tools: every result validates against its output schema', async 
     getThread: async () => ({ thread, rfq, messages: [{ id: 'm', threadId: ID, senderId: 'u2', kind: 'chat', body: 'hi', amount: null, createdAt: '2026-11-02T00:00:00Z' }], swap }),
     postMessage: async () => ({}),
     reject: async () => ({}),
+    declineOffer: async (id: string) => ({ rfq: { ...rfq, id, creatorId: undefined, visibility: 'private', status: 'declined', forYou: true, from: { name: 'desk', stats: null } } }),
     setProfile: async (p: { handle?: string | null; handlePublic?: boolean }) => ({ handle: p.handle ?? null, handlePublic: p.handlePublic ?? false }),
   };
   const secrets = { get: () => null };
@@ -80,6 +81,7 @@ describe('stdio tools: every result validates against its output schema', async 
       ['deal_status', { thread_id: ID }],
       ['negotiate', { thread_id: ID, action: 'message', body: 'hello' }],
       ['negotiate', { thread_id: ID, action: 'reject' }],
+      ['decline_offer', { rfq_id: ID }],
       ['set_profile', { handle: 'my_desk', handle_public: true }],
       ['set_profile', { handle: null }],
     ] as const) {
@@ -87,6 +89,10 @@ describe('stdio tools: every result validates against its output schema', async 
       expect(r.structuredContent, name).toEqual(JSON.parse(r.content[0]!.text));
       expect(r.structuredContent!.error, name).toBeUndefined();
     }
+  });
+
+  it('decline_offer shows the declined direct offer', async () => {
+    expect((await call('decline_offer', { rfq_id: ID })).structuredContent).toMatchObject({ rfqId: ID, status: 'declined', forYou: true });
   });
 
   it('set_profile hands its snake_case argument to the API as handlePublic', async () => {
@@ -140,7 +146,10 @@ describe('hosted tools: every result validates against its output schema', async
     'GET /swaps': { swaps: [swap], nextCursor: null },
     // Only this exact query answers: a list_events that drops or renames `after` / `limit` gets a 404.
     'GET /events?after=41&limit=50': {
-      events: [{ id: 42, type: 'quote.created', createdAt: '2026-11-02T00:00:00Z', rfqId: ID, threadId: ID, quoteAmount: '3500000000' }],
+      events: [
+        { id: 42, type: 'quote.created', createdAt: '2026-11-02T00:00:00Z', rfqId: ID, threadId: ID, quoteAmount: '3500000000' },
+        { id: 43, type: 'rfq.declined', createdAt: '2026-11-02T00:00:00Z', rfqId: ID },
+      ],
       cursor: '43', // the publish seq, not the event id
     },
     [`GET /swaps/${ID}`]: { swap },
@@ -150,6 +159,7 @@ describe('hosted tools: every result validates against its output schema', async
     [`POST /rfqs/${ID}/quotes`]: { quote: { id: 'q' }, thread: { ...v1Thread, status: 'open', makerAccepted: true, takerAccepted: false } },
     [`POST /threads/${ID}/accept`]: { thread: v1Thread, swap },
     [`POST /threads/${ID}/reject`]: { rfqId: ID },
+    [`POST /rfqs/${ID}/decline`]: { rfq: { ...v1Rfq, creatorId: undefined, client: undefined, visibility: 'private', status: 'declined', forYou: true } },
     ...BUILDS,
     'POST /tx/broadcast': { txid: 'ef'.repeat(32) },
     'PATCH /me/profile': { handle: 'my_desk', handlePublic: true },
@@ -175,6 +185,7 @@ describe('hosted tools: every result validates against its output schema', async
       ['quote_rfq', { id: ID, quoteAmount: '3500000000' }],
       ['accept_terms', { id: ID, quoteAmount: '3500000000' }],
       ['reject_quote', { id: ID }],
+      ['decline_offer', { id: ID }],
       ['broadcast_tx', { chain: 'evm', signed: '0x00' }],
       ['set_profile', { handle: 'my_desk', handlePublic: true }],
       ['set_profile', { handle: null }],

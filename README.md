@@ -234,7 +234,7 @@ npx -y @hashlock-tech/mcp@latest
 On the sandbox, Base and Robinhood Chain are `base-sepolia` and `robinhood-testnet` (`USDC@base-sepolia`), and
 `HASHLOCK_BTC_KEY` is a testnet WIF.
 
-## Tools (19)
+## Tools (20)
 
 | Tool | What it does |
 |---|---|
@@ -243,6 +243,7 @@ On the sandbox, Base and Robinhood Chain are `base-sepolia` and `robinhood-testn
 | `get_rfq` | One RFQ / private order |
 | `create_rfq` | Post a public RFQ or private fixed-price order |
 | `cancel_rfq` | Cancel your own request |
+| `decline_offer` | Decline a direct offer to you, answered or not, for good |
 | `respond_to_rfq` | Respond with a price → opens a deal thread |
 | `negotiate` | `message` / `propose` / `accept_proposal` / `accept` / `reject` (before agreement: a maker withdraws its quote, the requester declines it; on a direct offer to you it declines the offer for good) — accepting names the price you read, and is refused if it moved; your own quote or counter counts as your acceptance, so you accept only the other side's price; `accept_proposal` takes their counter and agrees the deal in one step |
 | `my_rfqs`, `my_deals` | Your requests and deal threads |

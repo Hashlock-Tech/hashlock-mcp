@@ -654,6 +654,7 @@ export class HashlockClient {
     return this.withSolanaReason(() => this.req<{ rfq: Rfq }>('/rfqs', { body }));
   };
   cancelRfq = (id: string) => this.req<{ rfq: Rfq }>(`/rfqs/${id}/cancel`, { body: {} });
+  declineOffer = (id: string) => this.req<{ rfq: Rfq }>(`/rfqs/${id}/decline`, { body: {} });
   /** The account's username and/or who sees it. Answers the two fields as they now stand. */
   setProfile = async (patch: { handle?: string | null; handlePublic?: boolean }) => {
     try {

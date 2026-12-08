@@ -32,13 +32,13 @@ it('leaves the settlement builders and relay out for a chat assistant, and nothi
 // or the account's name and who sees its record) — by name, so a
 // rename or a missing tool fails here instead of passing unchecked.
 const DESTRUCTIVE = {
-  stdio: ['fund_leg', 'claim_leg', 'refund_leg', 'get_deal_secret', 'reveal_claim', 'respond_to_rfq', 'negotiate', 'cancel_rfq', 'set_settlement_address', 'set_profile'],
-  hosted: ['build_claim', 'broadcast_tx', 'quote_rfq', 'propose_price', 'accept_proposal', 'accept_terms', 'cancel_rfq', 'reject_quote', 'set_swap_address', 'remove_wallet_proof', 'set_profile'],
+  stdio: ['fund_leg', 'claim_leg', 'refund_leg', 'get_deal_secret', 'reveal_claim', 'respond_to_rfq', 'negotiate', 'cancel_rfq', 'decline_offer', 'set_settlement_address', 'set_profile'],
+  hosted: ['build_claim', 'broadcast_tx', 'quote_rfq', 'propose_price', 'accept_proposal', 'accept_terms', 'cancel_rfq', 'decline_offer', 'reject_quote', 'set_swap_address', 'remove_wallet_proof', 'set_profile'],
 };
 
 describe.each([
-  ['stdio', stdio, 19],
-  ['hosted', hosted, 29],
+  ['stdio', stdio, 20],
+  ['hosted', hosted, 30],
 ] as const)('%s tool definitions', (name, build, count) => {
   const tools = build();
   it(`registers ${count} tools, each with a title and read/destructive hints`, () => {
