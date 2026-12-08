@@ -648,7 +648,8 @@ export class HashlockClient {
     const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]);
     return this.req<{ rfqs: Rfq[] }>(`/rfqs${qs.size ? `?${qs}` : ''}`, { auth: false });
   };
-  getRfq = (id: string) => this.req<{ rfq: Rfq }>(`/rfqs/${id}`, { auth: false });
+  /** Signed in whenever this process can be (a key or HASHLOCK_TOKEN): a direct offer is visible only to its two parties. */
+  getRfq = (id: string) => this.req<{ rfq: Rfq }>(`/rfqs/${id}`, { auth: this.hasKey || !!this.token });
   createRfq = async (body: Record<string, unknown>) => {
     await this.ensureSolanaLinked();
     return this.withSolanaReason(() => this.req<{ rfq: Rfq }>('/rfqs', { body }));

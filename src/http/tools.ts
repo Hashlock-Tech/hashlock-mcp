@@ -200,7 +200,7 @@ export function registerHostedTools(server: McpServer, callV1: CallV1, opts: { s
     async (a) => out(await callV1(`/rfqs${qs(a)}`)),
   );
 
-  tool('get_rfq', 'One request or private order by id: direction, base amount and asset, quote asset, askAmount, visibility, status and expiry, in base units. Anyone holding the id can read it, which is how a private order\'s link works; an unknown id answers 404. To browse use list_open_rfqs; for your own use list_my_rfqs.', { id: z.string().uuid().describe('Request id from list_open_rfqs, list_my_rfqs or a share link') }, ann('Get one RFQ', READ), OUT.rfq,
+  tool('get_rfq', 'One request or private order by id: direction, base amount and asset, quote asset, askAmount, visibility, status and expiry, in base units. Anyone holding the id can read it, which is how a private order\'s link works; a direct offer to one trader only its two parties can. An unknown id answers 404. To browse use list_open_rfqs; for your own use list_my_rfqs.', { id: z.string().uuid().describe('Request id from list_open_rfqs, list_my_rfqs or a share link') }, ann('Get one RFQ', READ), OUT.rfq,
     async ({ id }) => out(await callV1(`/rfqs/${id}`)));
 
   tool(

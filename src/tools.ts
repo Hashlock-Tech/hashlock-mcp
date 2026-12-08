@@ -181,7 +181,7 @@ export function registerTools(server: McpServer, api: HashlockClient, secrets: S
 
   tool(
     'get_rfq',
-    'One request or private order by id: direction, base amount and asset, quote asset, ask price (null when none was set), visibility, status and expiry. Anyone holding the id can read it, which is how a private order\'s link works. An unknown id returns an error. To browse use list_open_rfqs; for your own use my_rfqs.',
+    'One request or private order by id: direction, base amount and asset, quote asset, ask price (null when none was set), visibility, status and expiry. Anyone holding the id can read it, which is how a private order\'s link works; a direct offer to one trader only its two parties can. An unknown id returns an error. To browse use list_open_rfqs; for your own use my_rfqs.',
     { rfq_id: z.string().uuid().describe('Request id (rfqId) from list_open_rfqs, my_rfqs, create_rfq or a share link') },
     ann('Get one RFQ', READ),
     OUT.rfq,
