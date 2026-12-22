@@ -107,7 +107,7 @@
     },
     {
       "name": "create_rfq",
-      "description": "Post a trade request. direction=sell_base means you GIVE the base asset; buy_base means you RECEIVE it.\nvisibility=public → an open RFQ on the board (price optional, negotiated later).\nvisibility=private → a link-only order at YOUR fixed price (ask_price required); share the returned link with the counterparty; optionally lock it to their wallet via target_address.\nPREREQUISITE: your account must have a proven wallet for the asset you GIVE (the account you authenticate as owns it).",
+      "description": "Post a trade request. direction=sell_base means you GIVE the base asset; buy_base means you RECEIVE it.\nvisibility=public → an open RFQ on the board (price optional, negotiated later).\nvisibility=private → a link-only order at YOUR fixed price (ask_price required); share the returned link with the counterparty; optionally lock it to their wallet via target_address.\nPREREQUISITE: your account must have a proven wallet for the asset you GIVE (the account you authenticate as owns it).\nThis server settles native coins, the tokens its release pins, and a listed token whose contract you name yourself as \"<contract>@<chain>\" (its decimals are read on chain through your RPC); it refuses to post anything else.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -122,7 +122,7 @@
           },
           "base_asset": {
             "type": "string",
-            "description": "\"SYMBOL@chain\" or asset id"
+            "description": "\"SYMBOL@chain\", \"<contract>@<chain>\" (a token contract you checked yourself) or asset id"
           },
           "base_amount": {
             "type": "string",
@@ -130,7 +130,7 @@
           },
           "quote_asset": {
             "type": "string",
-            "description": "\"SYMBOL@chain\" or asset id"
+            "description": "\"SYMBOL@chain\", \"<contract>@<chain>\" (a token contract you checked yourself) or asset id"
           },
           "ask_price": {
             "description": "TOTAL quote-asset amount you ask (not per-unit), at most 8 decimals of its asset (fewer if the asset has fewer); the API refuses more. Required for private orders.",
@@ -191,6 +191,28 @@
       }
     },
     {
+      "name": "decline_offer",
+      "description": "Decline a direct offer to you (forYou: true, see rfqs_for_me), answered or not, for good: the request becomes declined, any negotiation on it closes, and its sender is told. Only the trader the offer is for can decline it, before it expires. Declining it again returns the same request.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "rfq_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Request id (rfqId) of the direct offer, from rfqs_for_me"
+          }
+        },
+        "required": [
+          "rfq_id"
+        ]
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
       "name": "set_profile",
       "description": "Set this account's username and whether the accounts it trades with see it. An account is anonymous until it goes public. While it is public, every account it has a thread with — past deals included — sees its username and, beside it, its track record over ALL its swaps (deals, walk-aways, speed). Give either argument or both. handle_public: false hides both again and keeps the username; handle: null removes the username, makes the account anonymous and frees the name for anyone. A username can be set ten times an hour, attempts refused as taken included. whoami shows the current handle and handlePublic.",
       "inputSchema": {
@@ -216,7 +238,7 @@
     },
     {
       "name": "respond_to_rfq",
-      "description": "Respond to an open RFQ with your price. Opens a private deal thread with the creator; returns the threadId for negotiate/deal_status. price = TOTAL quote-asset amount for the whole base amount (not per-unit). Your quote is your acceptance of that price (as the initiator, this tool accepts it for you with your hashlock): when the creator accepts it, the deal is agreed.",
+      "description": "Respond to an open RFQ with your price. Opens a private deal thread with the creator; returns the threadId for negotiate/deal_status. price = TOTAL quote-asset amount for the whole base amount (not per-unit). Your quote is your acceptance of that price (as the initiator, this tool accepts it for you with your hashlock): when the creator accepts it, the deal is agreed. This server settles native coins, the tokens its release pins, and a token whose contract you name in `contracts`; it refuses to quote anything else.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -230,6 +252,13 @@
           "price": {
             "type": "string",
             "description": "Total quote-asset amount, human decimal, at most 8 decimals of its asset (fewer if the asset has fewer); the API refuses more"
+          },
+          "contracts": {
+            "description": "Each of the request's assets this release does not pin, as \"<contract>@<chain>\" (EVM 0x address or Solana mint) you checked yourself",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -243,7 +272,7 @@
     },
     {
       "name": "negotiate",
-      "description": "Act in a deal thread. Actions:\n- message: free-text chat (body required)\n- propose: counter with a new TOTAL price (price required). Proposing a price is agreeing to it: when the counterparty takes it, the deal is agreed.\n- accept_proposal: take the price the counterparty proposed (price required: the pendingPrice shown by deal_status or my_deals) — they agreed to it by proposing, so this agrees the deal. As with accept, the initiator's secret is generated locally and only its hashlock is sent.\n- accept: accept the price on the table (price required: the currentPrice shown by deal_status or my_deals) — needed only when youAccepted is false — your own quote or proposal normally already counts (except an initiator's on an older server). When both sides have accepted, the HTLC swap is created. If you are the initiator (fund the long leg), a swap secret is generated LOCALLY on this machine and only its sha256 hashlock is sent — retrieve it later with get_deal_secret.\n- reject: decline and close the deal\nAccepting names the price on purpose: if it changed since you read the deal, the accept is refused — read it again and decide.",
+      "description": "Act in a deal thread. Actions:\n- message: free-text chat (body required)\n- propose: counter with a new TOTAL price (price required). Proposing a price is agreeing to it: when the counterparty takes it, the deal is agreed.\n- accept_proposal: take the price the counterparty proposed (price required: the pendingPrice shown by deal_status or my_deals) — they agreed to it by proposing, so this agrees the deal. As with accept, the initiator's secret is generated locally and only its hashlock is sent.\n- accept: accept the price on the table (price required: the currentPrice shown by deal_status or my_deals) — needed only when youAccepted is false — your own quote or proposal normally already counts (except an initiator's on an older server). When both sides have accepted, the HTLC swap is created. If you are the initiator (fund the long leg), a swap secret is generated LOCALLY on this machine and only its sha256 hashlock is sent — retrieve it later with get_deal_secret.\n- reject: before the deal is agreed, end this negotiation. As the maker it withdraws your quote; as the requester it declines the maker's quote. The thread and the maker's quote are deleted, and the request reopens if no other negotiation on it remains. On a direct offer to you (forYou: true, see rfqs_for_me), it declines the offer itself, for good: nothing reopens. To change your price there, quote again with respond_to_rfq instead.\nAccepting names the price on purpose: if it changed since you read the deal, the accept is refused — read it again and decide.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -285,7 +314,19 @@
     },
     {
       "name": "my_rfqs",
-      "description": "Your 100 most recent requests and private orders, in every status (open, negotiating, agreed, filled, expired, cancelled). The board (list_open_rfqs) shows only public ones that are open or negotiating. Takes no parameters.",
+      "description": "Your 100 most recent requests and private orders, in every status (open, negotiating, agreed, filled, expired, cancelled, declined). The board (list_open_rfqs) shows only public ones that are open or negotiating. Takes no parameters.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {}
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "rfqs_for_me",
+      "description": "The 100 newest open private requests addressed to you: a direct offer to your account (forYou: true, with `from`, the sender's public name and record) or an order addressed to a wallet on your account. They never appear on the board (list_open_rfqs). Answering means quoting (respond_to_rfq), a price you commit to. decline_offer turns a direct offer down; once answered, negotiate action=reject on its thread declines it too. Takes no parameters.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -444,7 +485,7 @@
     },
     {
       "name": "fund_leg",
-      "description": "AUTONOMOUS SETTLEMENT: fund YOUR side of an agreed swap on-chain, signing with the agent's own wallet (HASHLOCK_EVM_KEY or a Bankr wallet via HASHLOCK_BANKR_API_KEY / the TRON, BTC or SOLANA key for that leg's chain). Funds the leg you give — approves the token (EVM/TRON) and locks it in the HTLC, pays the P2WSH (BTC), or signs the escrow transaction the server builds (Solana). Prerequisites: the deal is agreed and BOTH parties have set their settlement addresses (set_settlement_address). Returns the on-chain tx id. Fund your long leg first if you are the initiator — only under the hashlock of the secret this process generated for the deal. It settles only deals agreed through this MCP (the swap must match the side, assets, amounts and a price you agreed to), only in assets and through contracts pinned in this release for the network your own RPC is on, with a capped fee and timelock. As the counterparty it first reads the initiator's escrow on chain and refuses unless it pays YOUR key the agreed asset and amount under the agreed hashlock, with a timelock at least 2h past yours.",
+      "description": "AUTONOMOUS SETTLEMENT: fund YOUR side of an agreed swap on-chain, signing with the agent's own wallet (HASHLOCK_EVM_KEY or a Bankr wallet via HASHLOCK_BANKR_API_KEY / the TRON, BTC or SOLANA key for that leg's chain). Funds the leg you give — approves the token (EVM/TRON) and locks it in the HTLC, pays the P2WSH (BTC), or signs the escrow transaction the server builds (Solana). Prerequisites: the deal is agreed and BOTH parties have set their settlement addresses (set_settlement_address). Returns the on-chain tx id. Fund your long leg first if you are the initiator — only under the hashlock of the secret this process generated for the deal. It settles only deals agreed through this MCP (the swap must match the side, assets, amounts and a price you agreed to), only in assets pinned in this release or whose contract you named when you agreed, through contracts pinned for the network your own RPC is on, with a capped fee and timelock. As the counterparty it first reads the initiator's escrow on chain and refuses unless it pays YOUR key the agreed asset and amount under the agreed hashlock, with a timelock at least 2h past yours.",
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
@@ -509,5 +550,5 @@
       }
     }
   ],
-  "version": "1.17.0"
+  "version": "1.18.0"
 }
